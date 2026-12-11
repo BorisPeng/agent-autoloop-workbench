@@ -72,8 +72,7 @@ test('real hub routes a workbench event, receives an answer and completes the fo
         if(args.slice(0,2).join(' ')!=='exec resume'||!args.includes(${JSON.stringify(thread)}))throw Error('wrong thread');
         send({type:'thread.started',thread_id:${JSON.stringify(thread)}});
         if(args.at(-1).includes('测试额度')){
-          const at=new Date(Date.now()+10*60000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
-          send({type:'turn.failed',error:{message:'You have hit your usage limit. Please try again at '+at+'.'}});
+          send({type:'turn.failed',error:{message:'You have hit your usage limit. Please try again later.'}});
           process.exitCode=1;
         } else {
           send({type:'turn.started'});
@@ -233,7 +232,9 @@ test('real hub routes a workbench event, receives an answer and completes the fo
       assert.equal(pinned.agent.access,'read');
       await waitFor(async()=>(await state()).lines.some(line=>line.id===pinned.rule.name),'thread rule was not loaded');
       await post({kind:'run',id:pinned.rule.name,data:{}});
-      await waitFor(async()=>(await state()).agents.some(agent=>agent.id===pinned.rule.to&&agent.limited?.until),'Codex limit was not reported to the hub');
+      await waitFor(async()=>(await state()).agents.some(agent=>agent.id===pinned.rule.to&&agent.limited?.until),'Codex limit was not reported to the hub').catch(async error=>{
+        throw new Error(`${error.message}: ${JSON.stringify((await state()).runs.filter(run=>run.rule===pinned.rule.name))}`);
+      });
       const limited=(await state()).runs.find(run=>run.rule===pinned.rule.name);
       assert.equal(limited.state,'queued');
       assert.equal(limited.session,thread);
