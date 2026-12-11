@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -19,7 +19,7 @@ const cli = path.join(app, 'bin', 'agent-autoloop.ts');
 const token = randomBytes(32).toString('hex');
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const settings = { config: path.join(home, 'config.json'), secrets: path.join(home, 'secrets.env') };
-const commands = new Set(['help','--version','status','why','answer','resolve','doctor','check','rules','pause','resume','run','emit','tell','ask','stop','key','add','backup','restore','update','uninstall','service','init','join','conformance']);
+const commands = new Set(['help','--version','status','why','answer','resolve','doctor','check','rules','pause','resume','run','emit','tell','ask','stop','key','add','backup','restore','update','uninstall','service','init','join','conformance','wakeups']);
 const contentTypes = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const jobs = new Map();
 let managed = null;
@@ -52,7 +52,27 @@ async function capabilities() {
   const deliveryDir=existsSync(path.join(home,'plugins','delivery','agent.ts'))?path.join(home,'plugins','delivery'):path.join(app,'plugins','delivery');
   try{delivery=await readFile(path.join(deliveryDir,'run.ts'),'utf8');}catch{}
   const deliveryOptions=Object.fromEntries(['auto-merge','review-policy','review-status','toolkit','progress-command','notify-command'].map(key=>[key,new RegExp(`(?:["']${key}["']|\\b${key}\\b)\\s*:`).test(delivery)]));
-  return {ruleTitle:check(x=>x.rules[0].title='task-{id}'),ruleMaxActive:check(x=>x.rules[0].maxActive=1),agentMaxActive:check(x=>x.agents.agent.maxActive=1),agentTier:check(x=>x.agents.agent.tier='priority'),defaultChannels:check(x=>x.defaultChannels=['desktop']),elsewhereModel:check(x=>x.elsewhere.push({name:'外部任务',source:'local',to:'agent',cron:'0 9 * * *',where:'外部',model:'test',effort:'high'})),zcode:existsSync(path.join(home,'plugins','zcode','agent.ts'))||existsSync(path.join(app,'plugins','zcode','agent.ts')),delivery:existsSync(path.join(deliveryDir,'agent.ts')),deliveryOptions,history:existsSync(path.join(app,'cli','runs.ts')),replay:/\breplay\s*:/.test(client),eventOutcome:/\beventOutcome\b/.test(query)};
+  const agentFallback=check(x=>{x.agents.other={...x.agents.agent};x.agents.agent.fallback='other';});
+  const codexAdapter=await readFile(path.join(app,'plugins','codex','agent.ts'),'utf8').catch(()=>'');
+  return {agentFallback,ruleTags:check(x=>x.rules[0].tags=['test']),codexThread:agentFallback&&codexAdapter.includes('limitedUntil'),wakeups:existsSync(path.join(app,'cli','wakeups.ts')),ruleTitle:check(x=>x.rules[0].title='task-{id}'),ruleMaxActive:check(x=>x.rules[0].maxActive=1),agentMaxActive:check(x=>x.agents.agent.maxActive=1),agentTier:check(x=>x.agents.agent.tier='priority'),defaultChannels:check(x=>x.defaultChannels=['desktop']),elsewhereModel:check(x=>x.elsewhere.push({name:'外部任务',source:'local',to:'agent',cron:'0 9 * * *',where:'外部',model:'test',effort:'high'})),zcode:existsSync(path.join(home,'plugins','zcode','agent.ts'))||existsSync(path.join(app,'plugins','zcode','agent.ts')),delivery:existsSync(path.join(deliveryDir,'agent.ts')),deliveryOptions,history:existsSync(path.join(app,'cli','runs.ts')),replay:/\breplay\s*:/.test(client),eventOutcome:/\beventOutcome\b/.test(query)};
+}
+async function installThreadPlugin(rules) {
+  const pinned=rules.rules.map(rule=>rules.agents[rule.to]).filter(agent=>agent?.use==='codex-thread');
+  if (!pinned.length) return;
+  const c=await config();
+  if (!c.hub || !c.worker || pinned.some(agent=>agent.worker!==c.worker.name))
+    throw new Error('指定会话需要由本机中台和本机接单程序运行');
+  if (!(await capabilities()).codexThread) throw new Error('请先更新 Agent Autoloop 中台');
+  if (pinned.some(agent=>agent.fallback)||Object.values(rules.agents).some(agent=>rules.agents[agent.fallback]?.use==='codex-thread'))
+    throw new Error('指定会话的 Agent 不能参与替补');
+  const folder=path.join(home,'plugins','codex-thread');
+  const adapter=pathToFileURL(path.join(app,'plugins','codex','agent.ts')).href;
+  const template=await readFile(path.join(root,'plugins','codex-thread','agent.ts'),'utf8');
+  const content=template.replace("'__WORKBENCH_CODEX_ADAPTER__'",JSON.stringify(adapter));
+  await mkdir(folder,{recursive:true});
+  const file=path.join(folder,'agent.ts');
+  await writeFile(file,content,{flag:'wx'}).catch(error=>{if(error.code!=='EEXIST')throw error;});
+  if (await readFile(file,'utf8')!==content) throw new Error('数据目录中已有不同的 codex-thread 插件');
 }
 function checkCommand(args, input) {
   if (!Array.isArray(args) || !args.length || !commands.has(args[0]) || args.some(x => typeof x !== 'string' || x.length > 10000) || typeof input !== 'string') throw new Error('命令参数无效');
@@ -178,6 +198,10 @@ const server = http.createServer(async (req, res) => {
       const health=await response.json();return json(res,200,{ok:health.ok===true,commit:typeof health.commit==='string'?health.commit:null});
     }
     if (req.method === 'GET' && url.pathname === '/api/capabilities') return json(res,200,await capabilities());
+    if (req.method === 'GET' && url.pathname === '/api/local-worker') {
+      const c=await config();
+      return json(res,200,{name:c.hub?c.worker?.name??null:null});
+    }
     if (req.method === 'GET' && url.pathname === '/api/models') {
       try {
         const codexHome = process.env.CODEX_HOME || path.join(homedir(), '.codex');
@@ -233,6 +257,7 @@ const server = http.createServer(async (req, res) => {
       const data = await body(req); if (typeof data.text !== 'string') throw new Error('规则内容无效');
       await validateRules(data.text);
       if (data.save) {
+        await installThreadPlugin(JSON.parse(data.text));
         await atomicWrite(rulesFile, data.text, data.hash);
       }
       return json(res, 200, { ok: true, hash: hash(data.text) });

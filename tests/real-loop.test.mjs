@@ -62,6 +62,27 @@ test('real hub routes a workbench event, receives an answer and completes the fo
     rules.agents.agent.command = [process.execPath, agent, '{prompt}', '{model}', '{effort}'];
     const modern=existsSync(path.join(app,'cli','runs.ts'));
     rules.agents['codex-sample']={name:'测试 Codex',worker:rules.agents.agent.worker,use:'codex',...(modern?{maxActive:2,tier:'priority'}:{})};
+    const codexThread=existsSync(path.join(app,'cli','wakeups.ts'))&&(await readFile(path.join(app,'plugins','codex','agent.ts'),'utf8')).includes('limitedUntil');
+    const thread='f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0';
+    if(codexThread){
+      const program=path.join(home,process.platform==='win32'?'test-codex.cmd':'test-codex');
+      await writeFile(program,process.platform==='win32'?'@"%~dp0\hello.mjs" %*\r\n':`#!/bin/sh\nexec "${process.execPath}" "${path.join(home,'hello.mjs')}" "$@"\n`,{mode:0o700});
+      await writeFile(path.join(home,'hello.mjs'),`
+        const args=process.argv.slice(2), send=event=>console.log(JSON.stringify(event));
+        if(args.slice(0,2).join(' ')!=='exec resume'||!args.includes(${JSON.stringify(thread)}))throw Error('wrong thread');
+        send({type:'thread.started',thread_id:${JSON.stringify(thread)}});
+        if(args.at(-1).includes('测试额度')){
+          const at=new Date(Date.now()+10*60000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
+          send({type:'turn.failed',error:{message:'You have hit your usage limit. Please try again at '+at+'.'}});
+          process.exitCode=1;
+        } else {
+          send({type:'turn.started'});
+          send({type:'item.completed',item:{type:'agent_message',text:'原会话已收到消息'}});
+          send({type:'turn.completed',usage:{input_tokens:77,output_tokens:5}});
+        }
+      `);
+      rules.agents['codex-sample'].program=program;
+    }
     if(process.env.WORKBENCH_EXPECT_PREVIEW==='1')rules.elsewhere.push({name:'外部测试',source:'local',to:'agent',cron:'0 9 * * *',where:'外部应用',model:'外部模型',effort:'high'});
     await writeFile(rulesPath, JSON.stringify(rules));
     const codexHome=path.join(home,'codex-cache');await mkdir(codexHome);
@@ -202,6 +223,39 @@ test('real hub routes a workbench event, receives an answer and completes the fo
     const closed=await waitFor(async()=> (await state()).recentCards.find(c=>c.id===another.id && c.state==='closed'),'card did not close');
     assert.equal(closed.result,'无需决定');
     if(modern){const history=await (await fetch(`${base}/api/history?rule=${encodeURIComponent('试一下')}`,{headers})).json();assert.ok(history.runs.length>=2);assert.ok(history.runs.every(run=>run.rule==='试一下'));if(browser){await browser.evaluate("document.querySelector('[data-page=runs]').click();document.querySelector('[data-action=history]').click()");await waitFor(()=>browser.evaluate("!!document.querySelector('#history-rule') && !document.querySelector('#history-search').disabled"),'history form did not load');await browser.evaluate("document.querySelector('#history-rule').value='试一下';document.querySelector('#history-search').click()");await waitFor(()=>browser.evaluate("!document.querySelector('#history-search').disabled && document.querySelector('#history-results')?.textContent.includes('试一下')"),'history did not filter by rule');await browser.evaluate("document.querySelector('#dialog-close').click()");}}
+    if(codexThread&&browser){
+      await browser.evaluate("document.querySelector('[data-page=rules]').click();document.querySelector('[data-action=new-thread-task]').click()");
+      await waitFor(()=>browser.evaluate("!!document.querySelector('[name=thread_id]')"),'thread task form did not open');
+      await browser.evaluate(`for (const [key,value] of Object.entries({name:'会话续跑测试',thread_id:'codex://threads/${thread}',prompt:'测试额度',cwd:${JSON.stringify(home)}}))document.querySelector('[name='+key+']').value=value;document.querySelector('#action-form').requestSubmit()`);
+      const pinned=await waitFor(async()=>{const data=JSON.parse(await readFile(rulesPath,'utf8'));const rule=data.rules.find(rule=>rule.name==='会话续跑测试');return rule&&{rule,agent:data.agents[rule.to]};},'thread task was not saved');
+      assert.deepEqual(pinned.rule.when,{cron:'0 9 * * *'});
+      assert.deepEqual(pinned.agent.command,[thread]);
+      assert.equal(pinned.agent.access,'read');
+      await waitFor(async()=>(await state()).lines.some(line=>line.id===pinned.rule.name),'thread rule was not loaded');
+      await post({kind:'run',id:pinned.rule.name,data:{}});
+      await waitFor(async()=>(await state()).agents.some(agent=>agent.id===pinned.rule.to&&agent.limited?.until),'Codex limit was not reported to the hub');
+      const limited=(await state()).runs.find(run=>run.rule===pinned.rule.name);
+      assert.equal(limited.state,'queued');
+      assert.equal(limited.session,thread);
+      await browser.evaluate("document.querySelector('[data-page=connections]').click()");
+      await waitFor(()=>browser.evaluate("document.querySelector('#view').textContent.includes('恢复')"),'limit state was not rendered');
+      await browser.evaluate(`document.querySelector('[data-page=rules]').click();document.querySelector('[data-action=edit-task][data-id="会话续跑测试"]').click()`);
+      await waitFor(()=>browser.evaluate("document.querySelector('#dialog').open && document.querySelector('#dialog-title').textContent==='编辑会话任务' && document.querySelector('[name=thread_id]')?.value"),'thread task editor did not restore the ID');
+      await browser.evaluate("document.querySelector('[name=prompt]').value='额度恢复后接续';const trigger=document.querySelector('[name=trigger]');trigger.value='weekly';trigger.dispatchEvent(new Event('change'));document.querySelector('#action-form').requestSubmit()");
+      await waitFor(()=>browser.evaluate("!document.querySelector('#dialog').open"),'thread task edit was not saved');
+      const edited=JSON.parse(await readFile(rulesPath,'utf8')).rules.find(rule=>rule.name===pinned.rule.name);
+      assert.equal(edited.prompt,'额度恢复后接续');
+      assert.equal(edited.when.cron,'0 9 * * 1');
+      await waitFor(async()=>(await state()).lines.some(line=>line.id===pinned.rule.name&&line.every!=='每天 09:00'),'thread task edit was not loaded',6000).catch(async error=>{
+        throw new Error(`${error.message}: ${JSON.stringify((await state()).lines.find(line=>line.id===pinned.rule.name))}`);
+      });
+      await post({kind:'run',id:pinned.rule.name,data:{}});
+      const completed=await waitFor(async()=>(await state()).runs.find(run=>run.rule===pinned.rule.name&&run.state==='done'),'thread did not resume',12000).catch(async error=>{
+        throw new Error(`${error.message}: ${JSON.stringify((await state()).runs.filter(run=>run.rule===pinned.rule.name))}`);
+      });
+      assert.equal(completed.session,thread);
+      assert.equal(completed.usage.input,77);
+    }
     if(browser) {
       await browser.evaluate("document.querySelector('[data-page=rules]').click()");
       await waitFor(()=>browser.evaluate("!!document.querySelector('[data-action=rule-run][data-id=\"界面新任务\"]')"),'created task was not available to run');

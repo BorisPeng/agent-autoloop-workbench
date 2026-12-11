@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - version: stable
-            ref: 306e0873edc84a658ff1351e0f43f637edaf0e48
+            ref: dc86ac9c02c0b33ece18e100451d136d57403bd6
             legacy: '0'
             preview: '0'
           - version: legacy

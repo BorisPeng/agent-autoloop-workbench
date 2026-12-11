@@ -28,34 +28,40 @@ async function writeRulesForm(data, hash) {
 }
 function modelSupport(agent) {
   if (!agent) return {model:false,effort:false};
-  if (agent.use==='codex'||agent.use==='claude') return {model:true,effort:true};
+  if (['codex','codex-thread','claude'].includes(agent.use)||agent.use==='acp'&&features.wakeups) return {model:true,effort:true};
   if (agent.use==='command') return {model:(agent.command||[]).some(x=>x.includes('{model}')),effort:(agent.command||[]).some(x=>x.includes('{effort}'))};
   return {model:false,effort:false};
 }
-async function showTaskForm(name='') {
+async function showTaskForm(name='', thread='') {
   const {data,hash}=await readRulesForm();
   const [modelData,capabilities]=await Promise.all([api('/api/models'),api('/api/capabilities').catch(()=>({}))]);
   const models=modelData.models||[];features=capabilities;
   const original=name ? (data.rules||[]).find(r=>r.name===name) : null;
   if(name&&!original)throw new Error('没有找到这个任务，请刷新后重试');
-  const agents=Object.entries(data.agents||{}), sources=Object.entries(data.sources||{}).filter(([id])=>id!=='schedule');
-  if(!agents.length)throw new Error('请先在连接设置中添加 Agent');
+  const pinned=name ? data.agents[original.to]?.use==='codex-thread' : Boolean(thread);
+  const threadId=name && pinned ? data.agents[original.to].command?.[0] : thread;
+  const localWorker=pinned?(await api('/api/local-worker')).name:null;
+  if(pinned&&(!capabilities.codexThread||!localWorker))throw new Error('指定会话需要更新后的本机中台和本机接单程序');
+  const agents=Object.entries(data.agents||{}).filter(([id,a])=>pinned?((a.use==='codex'&&a.worker===localWorker)||id===original?.to):a.use!=='codex-thread'), sources=Object.entries(data.sources||{}).filter(([id])=>id!=='schedule');
+  if(!agents.length)throw new Error(pinned?'请先在连接设置中添加由本机运行的 Codex Agent':'请先在连接设置中添加 Agent');
   const selectedAgent=original?.to||agents[0][0];
   const source=original?.when?.source || (data.sources?.local?'local':sources[0]?.[0]);
-  const title=name?'编辑任务':'新建任务';
-  const advanced=(capabilities.ruleTitle?`${field('会话标题（可选）','session_title','例如 任务-{id}，不能含空格',original?.title||'')}<p class="footnote">可用 {id} 或 {subject} 区分事项。Codex 的提示词前还有自身说明，标题不一定是会话第一行。</p>`:'')+(capabilities.ruleMaxActive?`${field('此任务同时执行上限（可选）','max_active','留空表示不单独限制',original?.maxActive??'','number')}<p class="footnote">任务、Agent、并发组和接单程序的上限会共同生效。</p>`:'');
+  const title=pinned?(name?'编辑会话任务':'定时续跑 Codex 会话'):name?'编辑任务':'新建任务';
+  const advanced=(!pinned&&capabilities.ruleTitle?`${field('会话标题（可选）','session_title','例如 任务-{id}，不能含空格',original?.title||'')}<p class="footnote">可用 {id} 或 {subject} 区分事项。Codex 的提示词前还有自身说明，标题不一定是会话第一行。</p>`:'')+(!pinned&&capabilities.ruleMaxActive?`${field('此任务同时执行上限（可选）','max_active','留空表示不单独限制',original?.maxActive??'','number')}<p class="footnote">任务、Agent、并发组和接单程序的上限会共同生效。</p>`:'');
   const triggers=(name ? option('keep','保持当前触发方式',true) : '')+
-    option('manual','手动运行',!name)+option('minutes','每隔几分钟')+option('hourly','每小时')+option('daily','每天定时')+option('weekdays','工作日定时')+option('weekly','每周定时')+option('monthly','每月定时')+option('custom','自定义时间')+option('event','收到事件时');
-  modal(title,form(`${field('任务名称','name','例如：整理本周资料',original?.name||'')}${textarea('任务描述','prompt','描述希望 Agent 完成的事情',original?.prompt||'')}${directoryField('工作目录','cwd','选择或填写任务的工作目录',original?.cwd||'')}${selectField('执行的 Agent','agent',agents.map(([id,a])=>option(id,`${a.name||id}（${id}）`,id===selectedAgent)).join(''))}<div id="task-model-fields"></div>${selectField('操作权限','task_access',option('__inherit__','使用所选 Agent 的权限',true)+option('read','只读')+option('edit','可编辑工作目录')+option('full','完全访问'))}${advanced?`<details class="tree-group"><summary>更多任务设置</summary><div class="tree-body">${advanced}</div></details>`:''}${selectField('触发方式','trigger',triggers)}<div id="task-schedule" hidden>${selectField('间隔','interval',[1,5,10,15,20,30].map(n=>option(String(n),`${n} 分钟`,n===5)).join(''))}${field('每小时的第几分钟','hour_minute','0 到 59','0','number')}${field('时间','time','','09:00','time')}${selectField('星期','weekday',['日','一','二','三','四','五','六'].map((d,i)=>option(String(i),`星期${d}`,i===1)).join(''))}${field('每月的日期','monthday','1 到 31','1','number')}</div><div id="task-custom-schedule" hidden>${schedulePicker()}</div><div id="task-event" hidden>${selectField('事件来源','source',sources.map(([id,s])=>option(id,s.name||id,id===source)).join(''))}${field('事件类型','types','例如 feedback.new，多个类型用逗号分隔',original?.when?.types?.join(', ')||'')}</div><p class="footnote">保存后可在规则列表中手动运行。已领取的轮次保留原设置。</p>`,'保存任务'));
+    option('manual','仅手动运行',!name&&!pinned)+option('daily','每天定时',!name&&pinned)+option('minutes','每隔几分钟')+option('hourly','每小时')+option('weekdays','工作日定时')+option('weekly','每周定时')+option('monthly','每月定时')+option('custom','自定义时间')+(!pinned?option('event','收到事件时'):'');
+  const threadField=pinned?field('Codex 会话 ID','thread_id','粘贴会话 ID 或 codex://threads/ 链接',threadId==='new'?'':threadId)+`<p class="footnote">使用本机 Codex 登录的账号。到点向原会话发送下方指令并启动一轮。请选择原会话的工作目录，避免同时在桌面端向该会话发送消息。定时以 ${esc(data.timezone||state?.timezone||'中台时区')} 为准。</p>`:'';
+  modal(title,form(`${field('任务名称','name','例如：整理本周资料',original?.name||'')}${threadField}${textarea(pinned?'发给会话的消息':'任务描述','prompt','描述希望 Agent 完成的事情',original?.prompt||'')}${directoryField('工作目录','cwd','选择或填写任务的工作目录',original?.cwd||'')}${selectField('执行的 Agent','agent',agents.map(([id,a])=>option(id,`${a.name||id}（${id}）`,id===selectedAgent)).join(''))}<div id="task-model-fields"></div>${selectField('操作权限','task_access',option('__inherit__','使用所选 Agent 的权限',!pinned||Boolean(name))+option('read','只读',pinned&&!name)+option('edit','可编辑工作目录')+option('full','完全访问'))}${advanced?`<details class="tree-group"><summary>更多任务设置</summary><div class="tree-body">${advanced}</div></details>`:''}${selectField('触发方式','trigger',triggers)}<div id="task-schedule" hidden>${selectField('间隔','interval',[1,5,10,15,20,30].map(n=>option(String(n),`${n} 分钟`,n===5)).join(''))}${field('每小时的第几分钟','hour_minute','0 到 59','0','number')}${field('时间','time','','09:00','time')}${selectField('星期','weekday',['日','一','二','三','四','五','六'].map((d,i)=>option(String(i),`星期${d}`,i===1)).join(''))}${field('每月的日期','monthday','1 到 31','1','number')}</div><div id="task-custom-schedule" hidden>${schedulePicker()}</div><div id="task-event" hidden>${selectField('事件来源','source',sources.map(([id,s])=>option(id,s.name||id,id===source)).join(''))}${field('事件类型','types','例如 feedback.new，多个类型用逗号分隔',original?.when?.types?.join(', ')||'')}</div><p class="footnote">保存后可在规则列表中手动运行。已领取的轮次保留原设置。</p>`,'保存任务'));
   const formEl=$('#action-form');
   function updateAgent() {
     const id=formEl.elements.agent.value, agent=data.agents[id], support=modelSupport(agent);
     if(!support.model&&!support.effort){$('#task-model-fields').innerHTML='<p class="footnote">此 Agent 的接入方式不支持在这里设置模型或思考强度，将使用它自身的配置。</p>';return;}
-    const choices=agent.use==='codex' ? models : agent.use==='claude'?[{id:'sonnet',name:'Sonnet'},{id:'opus',name:'Opus'}]:[];
+    const isCodex=['codex','codex-thread'].includes(agent.use);
+    const choices=isCodex ? models : agent.use==='claude'?[{id:'sonnet',name:'Sonnet'},{id:'opus',name:'Opus'}]:[];
     const currentModel=agent.model||'', known=choices.some(m=>m.id===currentModel);
     const modelOptions=option('','使用程序默认模型',!currentModel)+choices.map(m=>option(m.id,m.name,m.id===currentModel)).join('')+option('__custom__','填写其他模型',Boolean(currentModel&&!known));
     const currentEffort=agent.effort||'';
-    const tier=agent.use==='codex'&&capabilities.agentTier?selectField('服务档位','tier',option('__inherit__',`沿用 Agent 设置${agent.tier?`（${agent.tier}）`:''}`,true)+option('__default__','使用 Codex 默认')+option('priority','优先（Fast）')+option('__custom__','填写其他档位'))+`<div id="custom-tier" hidden>${field('其他服务档位','tier_custom')}</div>`:'';
+    const tier=isCodex&&capabilities.agentTier?selectField('服务档位','tier',option('__inherit__',`沿用 Agent 设置${agent.tier?`（${agent.tier}）`:''}`,true)+option('__default__','使用 Codex 默认')+option('priority','优先（Fast）')+option('__custom__','填写其他档位'))+`<div id="custom-tier" hidden>${field('其他服务档位','tier_custom')}</div>`:'';
     $('#task-model-fields').innerHTML=(support.model?selectField('模型','model',modelOptions)+`<div id="custom-model"${currentModel&&!known?'':' hidden'}>${field('其他模型 ID','model_custom','填写 Agent 支持的模型',currentModel&&!known?currentModel:'')}</div>`:'')+(support.effort?selectField('思考强度','effort',''):'')+tier+'<p class="footnote">模型列表来自本机缓存；可用性取决于所选 Agent 和账号。</p>';
     function updateEfforts(preferred, preserveExisting=false) {
       const selected=choices.find(m=>m.id===formEl.elements.model?.value);
@@ -82,13 +88,17 @@ async function showTaskForm(name='') {
     const selectedEffort=support.effort?v.effort:undefined;
     const selectedTier=v.tier==='__inherit__'?originalAgent.tier||'':v.tier==='__default__'?'':v.tier==='__custom__'?v.tier_custom:v.tier;
     if(v.tier==='__custom__'&&!nonempty(selectedTier))throw new Error('请填写服务档位');
+    const target=pinned?v.thread_id.trim().replace(/^codex:\/\/threads\//i,'').toLowerCase():null;
+    if(pinned&&!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(target))throw new Error('请填写有效的 Codex 会话 ID');
     let agentId=v.agent;
     const accessChanged=v.task_access!=='__inherit__' && v.task_access!==(originalAgent.access||'edit');
     const tierChanged=v.tier!==undefined&&(selectedTier||'')!==(originalAgent.tier||'');
-    if((support.model&&(selectedModel||'')!==(originalAgent.model||''))||(support.effort&&(selectedEffort||'')!==(originalAgent.effort||''))||accessChanged||tierChanged) {
-      if(originalAgent.maxActive&&!confirm('单独设置会创建一个独立 Agent，它的并发上限会单独计算，不再与原 Agent 共用。确定继续？'))return;
-      agentId=`wb-${crypto.randomUUID().slice(0,12)}`;
-      const clone={...originalAgent,name:`${originalAgent.name||v.agent} · ${v.name}`};
+    if(pinned||(support.model&&(selectedModel||'')!==(originalAgent.model||''))||(support.effort&&(selectedEffort||'')!==(originalAgent.effort||''))||accessChanged||tierChanged) {
+      if(!pinned&&originalAgent.maxActive&&!confirm('单独设置会创建一个独立 Agent，它的并发上限会单独计算，不再与原 Agent 共用。确定继续？'))return;
+      agentId=pinned&&original?.to===v.agent&&data.rules.filter(rule=>rule.to===v.agent).length===1
+        ? v.agent : `wb-${crypto.randomUUID().slice(0,12)}`;
+      const clone={...originalAgent,name:pinned?v.name.trim():`${originalAgent.name||v.agent} · ${v.name}`};
+      if(pinned){clone.use='codex-thread';clone.command=[target];clone.maxActive=1;delete clone.fallback;}
       if(support.model){if(nonempty(selectedModel))clone.model=selectedModel.trim();else delete clone.model;}
       if(support.effort){if(nonempty(selectedEffort))clone.effort=selectedEffort;else delete clone.effort;}
       if(accessChanged)clone.access=v.task_access;
@@ -109,15 +119,17 @@ async function showTaskForm(name='') {
     }
     if(!when)throw new Error('请选择触发方式');
     const task={...(original||{}),name:v.name.trim(),when,to:agentId,cwd:v.cwd.trim()};
-    if(capabilities.ruleTitle){if(nonempty(v.session_title))task.title=v.session_title.trim();else delete task.title;}
-    if(capabilities.ruleMaxActive){if(v.max_active){if(!/^[1-9]\d*$/.test(v.max_active))throw new Error('同时执行上限需要是正整数');task.maxActive=Number(v.max_active);}else delete task.maxActive;}
+    if(pinned){task.group=`codex-thread-${target}`;delete task.parallel;delete task.resume;}
+    if(!pinned&&capabilities.ruleTitle){if(nonempty(v.session_title))task.title=v.session_title.trim();else delete task.title;}
+    if(!pinned&&capabilities.ruleMaxActive){if(v.max_active){if(!/^[1-9]\d*$/.test(v.max_active))throw new Error('同时执行上限需要是正整数');task.maxActive=Number(v.max_active);}else delete task.maxActive;}
     if(nonempty(v.prompt))task.prompt=v.prompt;else delete task.prompt;
     if(original){const index=data.rules.findIndex(r=>r.name===name);data.rules[index]=task;}else (data.rules ||= []).push(task);
+    if(pinned&&original?.to!==agentId&&data.agents[original?.to]?.use==='codex-thread'&&!data.rules.some(rule=>rule.to===original.to)&&!data.elsewhere?.some(rule=>rule.to===original.to)&&!Object.values(data.agents).some(agent=>agent.fallback===original.to))delete data.agents[original.to];
     await writeRulesForm(data,hash); rulesDirty=false; closeModal(); page='rules'; toast('任务已保存'); await refresh(true);
   });
 }
 
-const formLabels={timezone:'时区',askFirst:'需要先征求意见的事项',sources:'事件来源',agents:'Agent',channels:'通知通道',defaultChannels:'默认通知通道',rules:'任务规则',elsewhere:'外部定时任务',name:'名称',adapter:'来源插件',worker:'接单程序',use:'接入方式',model:'模型',effort:'思考强度',tier:'服务档位',title:'会话标题',maxActive:'同时执行上限',access:'操作权限',command:'命令参数',program:'程序路径',timeout:'超时分钟数',answerers:'允许回答的人',links:'使用回答链接',when:'触发条件',source:'事件来源',types:'事件类型',cron:'定时表达式',to:'执行的 Agent',cwd:'工作目录',skill:'任务手册',prompt:'任务描述',group:'并发组',parallel:'并发数量',resume:'接续会话',tell:'通知方式',emits:'允许发出的事件',where:'运行位置',url:'中台地址',hub:'中台',listen:'监听地址',publicUrl:'对外地址',capacity:'接单容量',unreachable:'不可连接的通道',owner:'本人密钥',key:'密钥',user:'接收用户',lark:'飞书程序',platform:'平台',body:'消息内容',text:'文本',headers:'请求头'};
+const formLabels={timezone:'时区',askFirst:'需要先征求意见的事项',sources:'事件来源',agents:'Agent',channels:'通知通道',defaultChannels:'默认通知通道',rules:'任务规则',elsewhere:'外部定时任务',name:'名称',adapter:'来源插件',worker:'接单程序',use:'接入方式',model:'模型',effort:'思考强度',tier:'服务档位',fallback:'额度耗尽时的替补 Agent',tags:'任务标签',title:'会话标题',maxActive:'同时执行上限',access:'操作权限',command:'命令参数',program:'程序路径',timeout:'超时分钟数',answerers:'允许回答的人',links:'使用回答链接',when:'触发条件',source:'事件来源',types:'事件类型',cron:'定时表达式',to:'执行的 Agent',cwd:'工作目录',skill:'任务手册',prompt:'任务描述',group:'并发组',parallel:'并发数量',resume:'接续会话',tell:'通知方式',emits:'允许发出的事件',where:'运行位置',url:'中台地址',hub:'中台',listen:'监听地址',publicUrl:'对外地址',capacity:'接单容量',unreachable:'不可连接的通道',owner:'本人密钥',key:'密钥',user:'接收用户',lark:'飞书程序',platform:'平台',body:'消息内容',text:'文本',headers:'请求头'};
 const enums={access:[['read','只读'],['edit','可编辑工作目录'],['full','完全访问']],tell:[['needed','仅需要时通知'],['always','每轮通知'],['never','不发送普通通知']],effort:[['low','低'],['medium','中'],['high','高'],['xhigh','很高'],['max','最大'],['ultra','极高']]};
 const typeLabels={string:'文字',number:'数字',boolean:'是或否',object:'一组设置',array:'列表',null:'空值'};
 const shape=(value)=>value===null?'null':Array.isArray(value)?'array':typeof value;
@@ -125,10 +137,10 @@ const defaultShape=(type)=>({string:'',number:1,boolean:false,object:{},array:[]
 function knownFields(kind,path,value) {
   const root=path[0], last=path.at(-1), inRecord=path.length===2;
   if(kind==='rules'&&path.length===0)return {timezone:'string',askFirst:'array',sources:'object',agents:'object',channels:'object',...(features.defaultChannels?{defaultChannels:'array'}:{}),rules:'array',elsewhere:'array'};
-  if(kind==='rules'&&root==='agents'&&inRecord)return {name:'string',worker:'string',use:'string',model:'string',effort:'string',...(features.agentTier?{tier:'string'}:{}),...(features.agentMaxActive?{maxActive:'number'}:{}),access:'string',command:'array',program:'string',timeout:'number'};
+  if(kind==='rules'&&root==='agents'&&inRecord)return {name:'string',worker:'string',use:'string',model:'string',effort:'string',...(features.agentTier?{tier:'string'}:{}),...(features.agentMaxActive?{maxActive:'number'}:{}),...(features.agentFallback&&value?.use!=='codex-thread'?{fallback:'string'}:{}),access:'string',command:'array',program:'string',timeout:'number'};
   if(kind==='rules'&&root==='sources'&&inRecord)return {name:'string',adapter:'string'};
   if(kind==='rules'&&root==='channels'&&inRecord)return {name:'string',answerers:'array',links:'boolean'};
-  if(kind==='rules'&&root==='rules'&&inRecord)return {name:'string',when:'object',to:'string',cwd:'string',skill:'string',prompt:'string',...(features.ruleTitle?{title:'string'}:{}),group:'string',parallel:'number',...(features.ruleMaxActive?{maxActive:'number'}:{}),resume:'boolean',tell:'string',emits:'object',channels:'array'};
+  if(kind==='rules'&&root==='rules'&&inRecord)return {name:'string',when:'object',to:'string',cwd:'string',skill:'string',prompt:'string',...(features.ruleTitle?{title:'string'}:{}),...(features.ruleTags?{tags:'array'}:{}),group:'string',parallel:'number',...(features.ruleMaxActive?{maxActive:'number'}:{}),resume:'boolean',tell:'string',emits:'object',channels:'array'};
   if(kind==='rules'&&root==='elsewhere'&&inRecord)return {name:'string',source:'string',to:'string',cron:'string',where:'string',...(features.elsewhereModel?{model:'string',effort:'string'}:{}),cwd:'string',skill:'string',prompt:'string'};
   if(kind==='rules'&&['when','emits'].includes(last))return {source:'string',types:'array',cron:'string'};
   if(kind==='config'&&path.length===0)return {url:'string',hub:'object',worker:'object',channels:'object',source:'object',owner:'string'};
@@ -173,6 +185,7 @@ function showTreeEditor(kind,data,hash,section='') {
     else if(type==='string'&&kind==='rules'&&key==='cron')input=`<div><span class="footnote">${value?'已设置周期':'尚未设置周期'}</span> <button type="button" class="button" data-tree-schedule="${id}">选择时间</button><div data-tree-schedule-pane="${id}" hidden>${schedulePicker()}<button type="button" class="button" data-tree-schedule-apply="${id}">应用时间</button></div></div>`;
     else if(type==='string'&&kind==='rules'&&['to','source'].includes(key)) {const choices=Object.entries(key==='to'?(data.agents||{}):(data.sources||{}));input=`<select data-tree-value="${id}" data-type="string">${!choices.some(([v])=>v===value)?option(value,value||'请选择',true):''}${choices.map(([v,o])=>option(v,o.name||v,v===value)).join('')}</select>`;}
     else if(type==='string'&&enums[key]) { const choices=enums[key];input=`<select data-tree-value="${id}" data-type="string">${choices.map(([v,l])=>option(v,l,v===value)).join('')}${!choices.some(([v])=>v===value)?option(value,value||'请选择',true):''}</select>`; }
+    else if(type==='string'&&key==='fallback'&&kind==='rules') input=`<select data-tree-value="${id}" data-type="string">${option('','选择替补 Agent',!value)}${Object.entries(data.agents||{}).filter(([key])=>key!==path[1]).map(([key,agent])=>option(key,`${agent.name||key}（${key}）`,value===key)).join('')}</select>`;
     else if(type==='string'&&key==='use') {const choices=[['codex','Codex'],['claude','Claude Code'],['dsh','DeepSeek Harness'],...(features.zcode?[['zcode','ZCode']]:[]),['acp','ACP'],['command','自定义命令'],['desktop','桌面通知'],['feishu','飞书'],['webhook','Webhook']];input=`<input list="tree-use-${id}" data-tree-value="${id}" data-type="string" value="${esc(value)}"><datalist id="tree-use-${id}">${choices.map(([v,l])=>option(v,l)).join('')}</datalist>`;}
     else if(type==='string'&&key==='tier')input=`<input list="tree-tier-${id}" data-tree-value="${id}" data-type="string" value="${esc(value)}"><datalist id="tree-tier-${id}">${option('priority','优先（Fast）')}</datalist>`;
     else if(type==='string'&&key==='cwd'&&window.workbench?.chooseDirectory)input=`<div class="copy-row"><input data-tree-value="${id}" data-type="string" value="${esc(value)}"><button type="button" class="button" data-tree-directory="${id}">选择文件夹</button></div>`;

@@ -1,6 +1,6 @@
 # Agent Autoloop Workbench
 
-一个运行在本机的 Windows 桌面工作台，用于查看和管理 [Agent Autoloop](https://github.com/KKKKhazix/agent-autoloop)。它通过原项目的 HTTP 协议和命令行连接已有中台，不替代原项目的内核、接单程序或插件。
+一个运行在本机的 Windows 桌面工作台，用于查看和管理 [Agent Autoloop](https://github.com/KKKKhazix/agent-autoloop)。它通过原项目的 HTTP 协议、命令行和插件接口连接已有中台。
 
 > **项目来源：**本工作台围绕 [KKKKhazix/agent-autoloop](https://github.com/KKKKhazix/agent-autoloop) 开发。感谢原项目作者数字生命卡兹克；本仓库是独立客户端，并非原项目官方发行版。原项目的 MIT 许可见 [third_party/AGENT-AUTOLOOP-LICENSE](third_party/AGENT-AUTOLOOP-LICENSE)。
 
@@ -9,6 +9,7 @@
 - 在一个窗口中查看运行、待处理卡片、Agent、通道、用量和规则；基于快照和事件流更新。
 - 回答或结案卡片，按规则查询历史轮次，停止轮次，暂停、恢复或手动运行规则；支持查看并补跑暂停期间跳过的事件。
 - 使用表单新建和编辑任务，填写描述、选择目录、Agent、模型、思考强度、权限及触发方式；支持会话标题、并发上限和 Codex 服务档位。
+- 定时向已有的本机 Codex 会话发送消息并运行一轮，查看额度恢复时间、任务标签、唤醒统计和通知投递失败。
 - 发送、预演和查询事件进展，通过逐项表单管理规则、连接设置与环境变量，无需手写配置文件。
 - 初始化或连接中台，临时启动中台，管理登录服务、密钥、插件、备份和恢复；提供提问、协议检查和 MCP 接入信息。
 
@@ -17,6 +18,14 @@
 工作台按本机 Agent Autoloop 的实际能力显示对应选项：例如 ZCode、默认通知通道、会话标题、Agent 和规则并发上限。为有限制的 Agent 单独更改模型等设置会创建独立 Agent，其并发上限单独计算，界面会在保存前说明。查询事件进展需要该事件所属来源的密钥。外部定时任务的模型和强度仅作展示，不由中台设置。
 
 交付 Agent 的表单可选择已有的共享审查策略、审查状态和自动合并选项。工作台只保存本机接单规则；交付插件仍从项目或策略仓库的可信 `main` 读取设置，工作台不会替用户修改 GitHub 项目。
+
+## 定时续跑 Codex 会话
+
+使用 Agent Autoloop v1.12.4 的本机中台和本机 Codex 接单程序。在「规则与调度 → 定时续跑会话」粘贴会话 ID 或 `codex://threads/<ID>`，填写消息，选择会话的工作目录和定时周期。也可以从已有的 Codex 运行详情带入会话 ID。首次保存会在数据目录安装 `codex-thread` 插件。
+
+接单程序调用 `codex exec resume`，每一轮都用同一个 ID 和已有上下文。如果该会话对本机 CLI 不可用，运行记录会显示失败。请避免在定时任务运行期间手动使用同一个会话。关闭工作台后，独立运行的中台会继续调度。
+
+任务使用本机 Codex 的登录和额度。触发额度限制时，中台按 Codex 返回的恢复时间安排重试。会话任务使用独立 Agent 并保留原会话，普通规则可以配置额度耗尽时的替补 Agent。
 
 ## 安装与启动
 
@@ -53,7 +62,7 @@ npm test
 npm run build:win
 ```
 
-安装包输出到 `dist/`。测试需要将 `AGENT_AUTOLOOP_APP` 指向原项目的完整源码目录；测试使用临时安装和测试 Agent，不操作现有中台。CI 覆盖已发布的 v1.8.2、旧版基线及 GitHub 开发分支的固定提交。桌面包的专项测试可以在构建后执行：
+安装包输出到 `dist/`。测试需要将 `AGENT_AUTOLOOP_APP` 指向原项目的完整源码目录；测试使用临时安装和测试 Agent，不操作现有中台。CI 覆盖 v1.12.4 和两个用于兼容性验证的旧提交。桌面包的专项测试可以在构建后执行：
 
 ```powershell
 $env:WORKBENCH_DESKTOP_EXE = "$PWD\dist\win-unpacked\Agent Autoloop Workbench.exe"
