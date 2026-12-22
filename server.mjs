@@ -20,7 +20,7 @@ const token = randomBytes(32).toString('hex');
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const settings = { config: path.join(home, 'config.json'), secrets: path.join(home, 'secrets.env') };
 const commands = new Set(['help','--version','status','why','answer','resolve','doctor','check','rules','pause','resume','run','emit','tell','ask','stop','key','add','backup','restore','update','uninstall','service','init','join','conformance','wakeups']);
-const contentTypes = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const contentTypes = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 const jobs = new Map();
 let managed = null;
 
@@ -181,11 +181,18 @@ const server = http.createServer(async (req, res) => {
     if (req.headers.host !== `127.0.0.1:${address.port}`) return json(res, 403, { error: '仅允许本机访问' });
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (req.method === 'GET' && url.pathname === '/') {
-      const html = (await readFile(path.join(root, 'public', 'index.html'), 'utf8')).replace('__WORKBENCH_TOKEN__', token);
+      const v2 = path.join(root, 'public', 'v2', 'index.html');
+      const legacy = url.searchParams.get('legacy') === '1';
+      const index = !legacy && existsSync(v2) ? v2 : path.join(root, 'public', 'index.html');
+      const html = (await readFile(index, 'utf8')).replace('__WORKBENCH_TOKEN__', token);
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff' }); return res.end(html);
     }
-    if (req.method === 'GET' && ['/app.js','/forms.js','/style.css'].includes(url.pathname)) {
-      res.writeHead(200, { 'content-type': contentTypes[path.extname(url.pathname)], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); return res.end(await readFile(path.join(root, 'public', url.pathname.slice(1))));
+    if (req.method === 'GET' && (url.pathname.startsWith('/v2/') || ['/app.js','/forms.js','/style.css'].includes(url.pathname))) {
+      const publicRoot = path.join(root, 'public');
+      const relative = url.pathname.slice(1);
+      const file = path.resolve(publicRoot, relative);
+      if (!file.startsWith(publicRoot + path.sep)) return json(res, 403, { error: '路径无效' });
+      res.writeHead(200, { 'content-type': contentTypes[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); return res.end(await readFile(file));
     }
     if (!url.pathname.startsWith('/api/') || req.headers['x-workbench-token'] !== token || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) return json(res, 403, { error: '请求未授权' });
     if (req.method === 'GET' && url.pathname === '/api/info') {
@@ -230,12 +237,15 @@ const server = http.createServer(async (req, res) => {
       if (!/^\d+$/.test(after) || !Number.isSafeInteger(Number(after))) throw new Error('日志序号无效');
       const c = await config(); if (!c.owner) throw new Error('本机没有本人密钥');
       const gone = new AbortController(); res.on('close', () => gone.abort());
-      let upstream;
-      try { upstream = await fetch(hubUrl(c.url, `/v1/stream?after=${after}`), { headers: { authorization: `Bearer ${c.owner}` }, signal: gone.signal }); }
-      catch (error) { if (gone.signal.aborted) return; throw error; }
-      if (!upstream.ok || !upstream.body) throw new Error(`中台事件流返回 ${upstream.status}`);
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-      Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+      res.flushHeaders();
+      try {
+        const upstream = await fetch(hubUrl(c.url, `/v1/stream?after=${after}`), { headers: { authorization: `Bearer ${c.owner}` }, signal: gone.signal });
+        if (!upstream.ok || !upstream.body) throw new Error(`中台事件流返回 ${upstream.status}`);
+        Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+      } catch (error) {
+        if (!gone.signal.aborted) res.destroy(error instanceof Error ? error : undefined);
+      }
       return;
     }
     if (req.method === 'GET' && /^\/api\/why\/\d+$/.test(url.pathname)) return json(res, 200, await hub('GET', url.pathname.replace('/api/why/', '/v1/runs/') + '/why'));

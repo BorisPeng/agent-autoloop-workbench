@@ -1,0 +1,94 @@
+:root {
+  --font-sans: Inter, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --radius-1: 4px;
+  --radius-2: 6px;
+  --radius-3: 8px;
+  --radius-4: 10px;
+  --radius-5: 12px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --shadow-popover: 0 16px 48px rgb(0 0 0 / 38%);
+  --shadow-dialog: 0 28px 90px rgb(0 0 0 / 52%);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration: 160ms;
+}
+
+:root,
+[data-theme="dark"] {
+  --bg-window: #101114;
+  --bg-sidebar: #141519;
+  --bg-content: #17181c;
+  --bg-surface: #1b1c21;
+  --bg-raised: #202126;
+  --bg-hover: #23252b;
+  --bg-active: #2d2d40;
+  --bg-input: #1d1e23;
+  --bg-code: #121318;
+  --bg-scrim: rgb(5 6 8 / 66%);
+  --border: #292b32;
+  --border-strong: #3a3c47;
+  --border-subtle: #22242a;
+  --text: #ededf0;
+  --text-secondary: #a0a2ae;
+  --text-muted: #737582;
+  --text-faint: #545662;
+  --brand: #8583eb;
+  --brand-hover: #9694f4;
+  --brand-soft: rgb(133 131 235 / 14%);
+  --brand-border: rgb(133 131 235 / 32%);
+  --success: #55b98a;
+  --success-soft: rgb(85 185 138 / 13%);
+  --warning: #d9a85d;
+  --warning-soft: rgb(217 168 93 / 13%);
+  --danger: #de6b73;
+  --danger-soft: rgb(222 107 115 / 13%);
+  --info: #72a7e8;
+  --info-soft: rgb(114 167 232 / 13%);
+  --focus: rgb(133 131 235 / 42%);
+  --selection: rgb(133 131 235 / 30%);
+  --scrollbar: #353741;
+}
+
+[data-theme="light"] {
+  --bg-window: #f7f7f9;
+  --bg-sidebar: #f0f0f3;
+  --bg-content: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-raised: #ffffff;
+  --bg-hover: #ededf1;
+  --bg-active: #e7e5fb;
+  --bg-input: #ffffff;
+  --bg-code: #f3f3f6;
+  --bg-scrim: rgb(28 29 34 / 32%);
+  --border: #e1e1e7;
+  --border-strong: #c9c9d3;
+  --border-subtle: #ebebef;
+  --text: #24242a;
+  --text-secondary: #5f606c;
+  --text-muted: #858693;
+  --text-faint: #a9aab4;
+  --brand: #6561d8;
+  --brand-hover: #5652c7;
+  --brand-soft: rgb(101 97 216 / 10%);
+  --brand-border: rgb(101 97 216 / 25%);
+  --success: #27865f;
+  --success-soft: rgb(39 134 95 / 10%);
+  --warning: #a86f1d;
+  --warning-soft: rgb(168 111 29 / 10%);
+  --danger: #c84c55;
+  --danger-soft: rgb(200 76 85 / 10%);
+  --info: #3979bf;
+  --info-soft: rgb(57 121 191 / 10%);
+  --focus: rgb(101 97 216 / 24%);
+  --selection: rgb(101 97 216 / 20%);
+  --scrollbar: #c8c8d1;
+  --shadow-popover: 0 16px 44px rgb(31 32 40 / 14%);
+  --shadow-dialog: 0 28px 80px rgb(31 32 40 / 20%);
+}

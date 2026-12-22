@@ -86,7 +86,7 @@ function startServer(settings) {
 }
 function createWindow(url) {
   const origin = new URL(url).origin;
-  window = new BrowserWindow({ title: 'Agent Autoloop 工作台', width: 1440, height: 960, minWidth: 780, minHeight: 600, backgroundColor: '#f5f6f5', show: false, icon: path.join(__dirname, 'icon.png'), webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.cjs') } });
+  window = new BrowserWindow({ title: 'Agent Autoloop 工作台', width: 1440, height: 960, minWidth: 780, minHeight: 600, backgroundColor: '#101114', show: false, icon: path.join(__dirname, 'icon.png'), webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'preload.cjs') } });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, target) => { try { if (new URL(target).origin !== origin) event.preventDefault(); } catch { event.preventDefault(); } });
   window.webContents.on('will-redirect', (event, target) => { try { if (new URL(target).origin !== origin) event.preventDefault(); } catch { event.preventDefault(); } });

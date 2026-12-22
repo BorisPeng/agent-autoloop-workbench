@@ -13,3 +13,6 @@ rules.json
 *.db-wal
 master.key
 connection.json
+playwright-report/
+test-results/
+*.tsbuildinfo
