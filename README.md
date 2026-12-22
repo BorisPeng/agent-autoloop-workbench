@@ -13,6 +13,18 @@
 - 发送、预演和查询事件进展，通过逐项表单管理规则、连接设置与环境变量，无需手写配置文件。
 - 初始化或连接中台，临时启动中台，管理登录服务、密钥、插件、备份和恢复；提供提问、协议检查和 MCP 接入信息。
 
+## V2 前端
+
+2.0 版本使用 React + TypeScript + Vite 重构了完整前端，提供：
+
+- Linear 风格的深色、浅色与系统主题。
+- 可折叠、可调整宽度的分组导航和 `Ctrl+K` 命令面板。
+- 工作概览、待处理事项、任务与规则、运行记录、执行详情、调度、Codex 续跑、事件、Agent、用量、设置与诊断页面。
+- 可调整宽度的右侧详情面板、草稿自动保存、配置冲突差异、持久化筛选和完整离线/空/错误状态。
+- 独立 API 客户端、SSE 重连与节流刷新，实时更新不会重置表单或筛选。
+
+默认页面为 V2。旧版页面保留在 `/?legacy=1`，用于回归对照。后端 HTTP/CLI、Electron 安全隔离和上游执行机制未改写。
+
 新任务的模型列表取自本机 Codex 的模型缓存，也可以填写其他受所选 Agent 支持的模型。模型和思考强度能否生效取决于 Agent 接入方式：Codex 和 Claude Code 支持；未提供相应能力的接入方式会使用其自身设置。为单个任务修改模型、思考强度或权限时，工作台会创建独立的 Agent 配置，避免改动其他任务。
 
 工作台按本机 Agent Autoloop 的实际能力显示对应选项：例如 ZCode、默认通知通道、会话标题、Agent 和规则并发上限。为有限制的 Agent 单独更改模型等设置会创建独立 Agent，其并发上限单独计算，界面会在保存前说明。查询事件进展需要该事件所属来源的密钥。外部定时任务的模型和强度仅作展示，不由中台设置。
@@ -47,10 +59,11 @@ cd agent-autoloop-workbench
 npm ci
 $env:AGENT_AUTOLOOP_HOME = 'C:\path\to\agent-autoloop-data'
 $env:AGENT_AUTOLOOP_APP = 'C:\path\to\agent-autoloop-app'
+npm run build
 npm run desktop
 ```
 
-只运行浏览器版可使用 `npm start`，然后打开终端显示的本机地址。也可以通过 `AGENT_AUTOLOOP_RULES` 和 `WORKBENCH_PORT` 覆盖规则文件和浏览器版端口。
+只运行浏览器版可先执行 `npm run build`，再使用 `npm start`，然后打开终端显示的本机地址。开发前端可使用 `npm run dev`。也可以通过 `AGENT_AUTOLOOP_RULES` 和 `WORKBENCH_PORT` 覆盖规则文件和浏览器版端口。
 
 ## 构建与验证
 
@@ -59,8 +72,20 @@ Windows x64 安装包使用官方 **Node.js v24.16.0 x64** 构建；构建脚本
 ```powershell
 npm ci
 npm test
+npm run test:e2e
 npm run build:win
 ```
+
+前端单独验证：
+
+```powershell
+npm run typecheck
+npm run build
+npm run test:unit
+npm run test:e2e
+```
+
+完整开发文档、功能对照、API 映射和三轮视觉审查记录见 [docs/frontend-v2](docs/frontend-v2/FINAL_REPORT.md)。
 
 安装包输出到 `dist/`。测试需要将 `AGENT_AUTOLOOP_APP` 指向原项目的完整源码目录；测试使用临时安装和测试 Agent，不操作现有中台。CI 覆盖 v1.12.4 和两个用于兼容性验证的旧提交。桌面包的专项测试可以在构建后执行：
 
