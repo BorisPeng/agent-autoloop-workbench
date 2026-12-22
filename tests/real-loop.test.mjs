@@ -91,7 +91,7 @@ test('real hub routes a workbench event, receives an answer and completes the fo
     const html = await (await fetch(base)).text(); const token = html.match(/name="workbench-token" content="([a-f0-9]+)"/)[1];
     const headers = { 'x-workbench-token': token, 'content-type': 'application/json' };
     const runtime = async action => fetch(`${base}/api/runtime`, { method:'POST',headers,body:JSON.stringify({action}) });
-    browser=await openBrowser(base,path.join(home,'browser-profile'));
+    browser=await openBrowser(`${base}/?legacy=1`,path.join(home,'browser-profile'));
     if(browser) {
       await waitFor(()=>browser.evaluate("document.querySelector('#side-status')?.textContent==='中台未连接'"),'offline dashboard did not load');
       await browser.evaluate("window.__confirmations=[];window.confirm=m=>(window.__confirmations.push(m),true);document.querySelector('[data-page=tools]').click();document.querySelector('[data-action=runtime]').click()");
