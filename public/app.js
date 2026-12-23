@@ -250,4 +250,11 @@ $('#dialog-close').addEventListener('click',()=>{if(rulesDirty&&!confirm('草稿
 $('#dialog').addEventListener('cancel',e=>{if(rulesDirty&&!confirm('草稿尚未保存，确定关闭？'))e.preventDefault();else rulesDirty=false;});
 $('#refresh').addEventListener('click',()=>refresh()); $('#primary').addEventListener('click',()=>showTaskForm().catch(e=>toast(e.message)));
 Promise.allSettled([api('/api/info').then(x=>info=x),api('/api/capabilities').then(x=>features=x),refresh()]).then(()=>{if(state||page==='tools')render();});
+window.addEventListener('DOMContentLoaded', () => {
+  const entry = new URLSearchParams(location.search).get('settings');
+  if (entry !== 'config' && entry !== 'rules') return;
+  page = 'tools';
+  const openSettings = entry === 'config' ? showConnectionSettings : showRulesSettings;
+  openSettings().catch(error => toast(error.message));
+}, { once: true });
 setInterval(()=>refresh(true),15000);

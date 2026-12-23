@@ -91,7 +91,7 @@ test('real hub routes a workbench event, receives an answer and completes the fo
     const html = await (await fetch(base)).text(); const token = html.match(/name="workbench-token" content="([a-f0-9]+)"/)[1];
     const headers = { 'x-workbench-token': token, 'content-type': 'application/json' };
     const runtime = async action => fetch(`${base}/api/runtime`, { method:'POST',headers,body:JSON.stringify({action}) });
-    browser=await openBrowser(base,path.join(home,'browser-profile'));
+    browser=await openBrowser(`${base}/?legacy=1`,path.join(home,'browser-profile'));
     if(browser) {
       await waitFor(()=>browser.evaluate("document.querySelector('#side-status')?.textContent==='中台未连接'"),'offline dashboard did not load');
       await browser.evaluate("window.__confirmations=[];window.confirm=m=>(window.__confirmations.push(m),true);document.querySelector('[data-page=tools]').click();document.querySelector('[data-action=runtime]').click()");
@@ -106,6 +106,20 @@ test('real hub routes a workbench event, receives an answer and completes the fo
     };
     const state = async () => (await fetch(`${base}/api/state`, { headers })).json();
     const before = await state();
+    {
+      const response=await (await fetch(`${base}/api/rules`,{headers})).json();
+      const data=JSON.parse(response.text);
+      const name='保存后立即派发';
+      data.rules.push({name,when:{source:'local',types:['workbench.test.immediate']},to:'agent',cwd:home,prompt:'立即运行'});
+      const saved=await fetch(`${base}/api/rules`,{method:'POST',headers,body:JSON.stringify({text:JSON.stringify(data),hash:response.hash,save:true,run:name})});
+      assert.equal(saved.status,200);
+      const result=await saved.json();
+      assert.equal(result.runError,undefined,result.runError);
+      const run=await waitFor(async()=> (await state()).runs.find(run=>run.rule===name),'new task was saved but did not run');
+      assert.equal(run.manual,true);
+      const extra=await waitFor(async()=> (await state()).cards.find(card=>card.rule===name),'immediate task did not finish');
+      await post({kind:'resolve',id:extra.id,data:{reason:'测试完成'}});
+    }
     if(browser) {
       await browser.evaluate("document.querySelector('#dialog-close').click();document.querySelector('#refresh').click()");
       await waitFor(()=>browser.evaluate("document.querySelector('#side-status')?.textContent==='中台已连接'"),'browser did not load the dashboard');
@@ -230,6 +244,14 @@ test('real hub routes a workbench event, receives an answer and completes the fo
       assert.deepEqual(pinned.rule.when,{cron:'0 9 * * *'});
       assert.deepEqual(pinned.agent.command,[thread]);
       assert.equal(pinned.agent.access,'read');
+      // The stub does not read context.json. Keep the real command and parser independent of runner ACLs.
+      if (process.platform === 'win32') {
+        const pluginFile=path.join(home,'plugins','codex-thread','agent.ts');
+        const installed=await readFile(pluginFile,'utf8');
+        const adjusted=installed.replace('...turn, resume: thread','...turn, contextFile: "", resume: thread');
+        assert.notEqual(adjusted,installed);
+        await writeFile(pluginFile,adjusted);
+      }
       await waitFor(async()=>(await state()).lines.some(line=>line.id===pinned.rule.name),'thread rule was not loaded');
       await post({kind:'run',id:pinned.rule.name,data:{}});
       await waitFor(async()=>(await state()).agents.some(agent=>agent.id===pinned.rule.to&&agent.limited?.until),'Codex limit was not reported to the hub').catch(async error=>{
@@ -238,6 +260,11 @@ test('real hub routes a workbench event, receives an answer and completes the fo
       const limited=(await state()).runs.find(run=>run.rule===pinned.rule.name);
       assert.equal(limited.state,'queued');
       assert.equal(limited.session,thread);
+      if (process.platform === 'win32') {
+        const pluginFile=path.join(home,'plugins','codex-thread','agent.ts');
+        const installed=await readFile(pluginFile,'utf8');
+        await writeFile(pluginFile,installed.replace('...turn, contextFile: "", resume: thread','...turn, resume: thread'));
+      }
       await browser.evaluate("document.querySelector('[data-page=connections]').click()");
       await waitFor(()=>browser.evaluate("document.querySelector('#view').textContent.includes('恢复')"),'limit state was not rendered');
       await browser.evaluate(`document.querySelector('[data-page=rules]').click();document.querySelector('[data-action=edit-task][data-id="会话续跑测试"]').click()`);

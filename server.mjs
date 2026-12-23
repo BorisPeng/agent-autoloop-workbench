@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { Readable } from 'node:stream';
 import { parseEnv } from 'node:util';
+import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -20,7 +21,7 @@ const token = randomBytes(32).toString('hex');
 const hash = (s) => createHash('sha256').update(s).digest('hex');
 const settings = { config: path.join(home, 'config.json'), secrets: path.join(home, 'secrets.env') };
 const commands = new Set(['help','--version','status','why','answer','resolve','doctor','check','rules','pause','resume','run','emit','tell','ask','stop','key','add','backup','restore','update','uninstall','service','init','join','conformance','wakeups']);
-const contentTypes = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const contentTypes = { '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
 const jobs = new Map();
 let managed = null;
 
@@ -119,7 +120,40 @@ function startRuntime() {
 }
 async function validateRules(text) {
   const { parseRules } = await import(pathToFileURL(path.join(app, 'protocol', 'rules.ts')).href);
-  parseRules(text, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return parseRules(text, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+async function waitForRules(after, expected) {
+  const c = await config();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(hubUrl(c.url, `/v1/stream?after=${after}`), {
+      headers: { authorization: `Bearer ${c.owner}` },
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body) throw new Error('无法确认中台已载入规则');
+    let buffer = '';
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      buffer += chunk;
+      let end;
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const line = buffer.slice(0, end).split('\n').find(line => line.startsWith('data: '));
+        buffer = buffer.slice(end + 2);
+        if (!line) continue;
+        const fact = JSON.parse(line.slice(6));
+        if (fact.type === 'rules' && fact.changes.some(change =>
+          change.table === 'config' && String(change.key) === 'rules' && isDeepStrictEqual(change.row?.value, expected)
+        )) return;
+      }
+    }
+    throw new Error('无法确认中台已载入规则');
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('等待中台载入规则超时，可在任务列表手动运行');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
 }
 async function settingsText(name) {
   try { return await readFile(settings[name], 'utf8'); }
@@ -181,11 +215,23 @@ const server = http.createServer(async (req, res) => {
     if (req.headers.host !== `127.0.0.1:${address.port}`) return json(res, 403, { error: '仅允许本机访问' });
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (req.method === 'GET' && url.pathname === '/') {
-      const html = (await readFile(path.join(root, 'public', 'index.html'), 'utf8')).replace('__WORKBENCH_TOKEN__', token);
+      const v2 = path.join(root, 'public', 'v2', 'index.html');
+      const legacy = url.searchParams.get('legacy') === '1';
+      const index = !legacy && existsSync(v2) ? v2 : path.join(root, 'public', 'index.html');
+      const html = (await readFile(index, 'utf8')).replace('__WORKBENCH_TOKEN__', token);
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff' }); return res.end(html);
     }
-    if (req.method === 'GET' && ['/app.js','/forms.js','/style.css'].includes(url.pathname)) {
-      res.writeHead(200, { 'content-type': contentTypes[path.extname(url.pathname)], 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); return res.end(await readFile(path.join(root, 'public', url.pathname.slice(1))));
+    if (req.method === 'GET' && (url.pathname.startsWith('/v2/') || ['/app.js','/forms.js','/style.css'].includes(url.pathname))) {
+      const publicRoot = path.join(root, 'public');
+      const relative = url.pathname.slice(1);
+      const file = path.resolve(publicRoot, relative);
+      if (!file.startsWith(publicRoot + path.sep)) return json(res, 403, { error: '路径无效' });
+      const asset = await readFile(file).catch(error => {
+        if (['ENOENT','ENOTDIR','EISDIR'].includes(error.code)) return null;
+        throw error;
+      });
+      if (asset === null) return json(res, 404, { error: '没有这个资源' });
+      res.writeHead(200, { 'content-type': contentTypes[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); return res.end(asset);
     }
     if (!url.pathname.startsWith('/api/') || req.headers['x-workbench-token'] !== token || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) return json(res, 403, { error: '请求未授权' });
     if (req.method === 'GET' && url.pathname === '/api/info') {
@@ -230,12 +276,15 @@ const server = http.createServer(async (req, res) => {
       if (!/^\d+$/.test(after) || !Number.isSafeInteger(Number(after))) throw new Error('日志序号无效');
       const c = await config(); if (!c.owner) throw new Error('本机没有本人密钥');
       const gone = new AbortController(); res.on('close', () => gone.abort());
-      let upstream;
-      try { upstream = await fetch(hubUrl(c.url, `/v1/stream?after=${after}`), { headers: { authorization: `Bearer ${c.owner}` }, signal: gone.signal }); }
-      catch (error) { if (gone.signal.aborted) return; throw error; }
-      if (!upstream.ok || !upstream.body) throw new Error(`中台事件流返回 ${upstream.status}`);
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
-      Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+      res.flushHeaders();
+      try {
+        const upstream = await fetch(hubUrl(c.url, `/v1/stream?after=${after}`), { headers: { authorization: `Bearer ${c.owner}` }, signal: gone.signal });
+        if (!upstream.ok || !upstream.body) throw new Error(`中台事件流返回 ${upstream.status}`);
+        Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+      } catch (error) {
+        if (!gone.signal.aborted) res.destroy(error instanceof Error ? error : undefined);
+      }
       return;
     }
     if (req.method === 'GET' && /^\/api\/why\/\d+$/.test(url.pathname)) return json(res, 200, await hub('GET', url.pathname.replace('/api/why/', '/v1/runs/') + '/why'));
@@ -255,12 +304,29 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/rules') { const text = await readFile(rulesFile, 'utf8'); return json(res, 200, { text, hash: hash(text) }); }
     if (req.method === 'POST' && url.pathname === '/api/rules') {
       const data = await body(req); if (typeof data.text !== 'string') throw new Error('规则内容无效');
-      await validateRules(data.text);
+      const expected = await validateRules(data.text);
+      const run = data.run;
+      if (run !== undefined && (!data.save || typeof run !== 'string' || !expected.rules.some(rule => rule.name === run))) {
+        throw new Error('请选择要保存并运行的任务');
+      }
+      let before, previous, runError;
+      if (run) {
+        const current = await readFile(rulesFile, 'utf8');
+        previous = await validateRules(current).catch(() => null);
+        try { before = await hub('GET', '/v1/state'); }
+        catch (error) { runError = error.message; }
+      }
       if (data.save) {
         await installThreadPlugin(JSON.parse(data.text));
         await atomicWrite(rulesFile, data.text, data.hash);
       }
-      return json(res, 200, { ok: true, hash: hash(data.text) });
+      if (run && !runError) {
+        try {
+          if (!isDeepStrictEqual(expected, previous) || !before.lines.some(line => line.id === run)) await waitForRules(before.seq, expected);
+          await hub('POST', `/v1/rules/${encodeURIComponent(run)}/run`, {});
+        } catch (error) { runError = error.message; }
+      }
+      return json(res, 200, { ok: true, hash: hash(data.text), ...(runError && {runError}) });
     }
     const settingsRoute = /^\/api\/settings\/(config|secrets)$/.exec(url.pathname);
     if (settingsRoute && req.method === 'GET') { const text = await settingsText(settingsRoute[1]); return json(res, 200, { text, hash: hash(text) }); }

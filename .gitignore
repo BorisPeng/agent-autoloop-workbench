@@ -1,10 +1,20 @@
 node_modules/
-dist/
-.build/
-upstream/
+/dist/
+/.build/
+/upstream/
+/playwright-report/
+/test-results/
+*.tsbuildinfo
+
+# Local engine and desktop data
+/backups/
+/logs/
+/worker/
+*.pid
 *.log
 .env
 .env.*
+!.env.example
 secrets.env
 config.json
 rules.json
