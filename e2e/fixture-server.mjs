@@ -58,6 +58,23 @@ const hub = http.createServer(async (req, res) => {
     res.flushHeaders();
     return;
   }
+  if (decodeURIComponent(url.pathname) === '/v1/rules/事件响应/pause') {
+    const line = state.lines.find(line => line.id === '事件响应');
+    line.paused = { name: line.name, by: 'owner', reason: '测试', since: now, until: null, skipped: {
+      count: 1, events: [{ id: 55, type: 'feedback.new', source: 'local', summary: '待补跑反馈', rules: [line.name], receivedAt: now }],
+    } };
+    return res.end(JSON.stringify({ changed: true, paused: line.paused }));
+  }
+  if (decodeURIComponent(url.pathname) === '/v1/rules/事件响应/resume') {
+    const line = state.lines.find(line => line.id === '事件响应');
+    const paused = line.paused;
+    line.paused = null;
+    return res.end(JSON.stringify({ changed: true, paused }));
+  }
+  if (decodeURIComponent(url.pathname) === '/v1/rules/事件响应/replay') {
+    if (JSON.parse(body).since !== now) { res.statusCode = 400; return res.end(JSON.stringify({ error: '补跑起点错误' })); }
+    return res.end(JSON.stringify({ events: [55], runs: [201] }));
+  }
   if (url.pathname === '/v1/events' && req.method === 'POST') return res.end(JSON.stringify({ event: 123, routed: ['每日检查'], paused: [] }));
   if (url.pathname === '/v1/events/123') return res.end(JSON.stringify({ event: 123, routed: ['每日检查'], paused: [], runs: [] }));
   if (url.pathname === '/v1/cards/101/answer') {
@@ -71,8 +88,23 @@ const hub = http.createServer(async (req, res) => {
 hub.listen(0, '127.0.0.1');
 await once(hub, 'listening');
 const hubUrl = `http://127.0.0.1:${hub.address().port}`;
-await writeFile(path.join(home, 'config.json'), JSON.stringify({ url: hubUrl, owner: 'e2e-owner', source: { name: 'local', key: 'e2e-source' } }));
-const rules = { timezone: 'Asia/Shanghai', sources: { local: { name: '本机' } }, agents: { codex: { name: 'Codex', worker: 'worker-1', use: 'codex', access: 'edit' } }, channels: { desktop: { name: '桌面通知' } }, rules: [{ name: '每日检查', when: { cron: '0 9 * * *' }, to: 'codex', cwd: home, prompt: '检查发布状态', tags: ['发布'] }] };
+await writeFile(path.join(home, 'config.json'), JSON.stringify({
+  url: hubUrl, owner: 'e2e-owner', source: { name: 'local', key: 'e2e-source' },
+  hub: { listen: hubUrl.replace('http://', '') }, worker: { name: 'worker-1', key: 'e2e-worker' },
+  channels: { hook: { use: 'webhook', key: 'e2e-channel', url: 'https://example.invalid/test-webhook' } },
+}));
+const rules = {
+  timezone: 'Asia/Shanghai', sources: { local: { name: '本机' } },
+  agents: {
+    codex: { name: 'Codex', worker: 'worker-1', use: 'codex', access: 'edit' },
+    bound: { name: '原会话', worker: 'worker-1', use: 'codex-thread', command: ['f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0'], maxActive: 1 },
+  },
+  channels: { desktop: { name: '桌面通知' } },
+  rules: [
+    { name: '每日检查', when: { cron: '*/15 * * * *' }, to: 'codex', cwd: home, prompt: '检查发布状态', tags: ['发布'] },
+    { name: '原会话续跑', when: { cron: '0 9 * * *' }, to: 'bound', cwd: home, prompt: '接续', group: 'codex-thread-f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0' },
+  ],
+};
 await writeFile(path.join(home, 'rules.json'), JSON.stringify(rules, null, 2));
 const codexHome = path.join(home, 'codex');
 await mkdir(codexHome);

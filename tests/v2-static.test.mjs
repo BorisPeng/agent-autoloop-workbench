@@ -28,6 +28,7 @@ test('V2 static assets are served with token injection and legacy fallback', asy
     const response = await fetch(base + asset);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /javascript/);
+    assert.equal((await fetch(`${base}/v2/assets/missing.js`)).status, 404);
     const legacy = await (await fetch(`${base}/?legacy=1`)).text();
     assert.match(legacy, /\/app\.js/);
     assert.equal((await fetch(`${base}/v2/../server.mjs`)).status, 403);

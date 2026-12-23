@@ -15,14 +15,14 @@ jobs:
       matrix:
         include:
           - version: stable
-            ref: dc86ac9c02c0b33ece18e100451d136d57403bd6
+            ref: 750526abf22c0b457c0aad20ea3c7fb1e65653ed
             legacy: '0'
             preview: '0'
           - version: legacy
             ref: 512f9fd4b1acc956727b64134585b15f1c5c7ddd
             legacy: '1'
             preview: '0'
-          - version: development
+          - version: intermediate
             ref: 1bd9aa2549d9506053c778c6fef9f8a68b78d5bf
             legacy: '0'
             preview: '1'
@@ -39,11 +39,17 @@ jobs:
           node-version: 24.16.0
           cache: npm
       - run: npm ci
+      - if: matrix.version == 'stable'
+        run: npm run typecheck
       - run: npm test
         env:
           AGENT_AUTOLOOP_APP: ${{ github.workspace }}\upstream
           WORKBENCH_EXPECT_LEGACY: ${{ matrix.legacy }}
           WORKBENCH_EXPECT_PREVIEW: ${{ matrix.preview }}
+      - if: matrix.version == 'stable'
+        run: npm run test:e2e
+        env:
+          AGENT_AUTOLOOP_APP: ${{ github.workspace }}\upstream
       - if: matrix.version == 'stable'
         run: npm run build:win
       - if: matrix.version == 'stable'

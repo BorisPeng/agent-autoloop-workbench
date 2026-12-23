@@ -41,7 +41,7 @@ export function RunDetail({ run }: { run: Run }) {
       <div className="detail-prose">{run.summary || run.error || '这一轮尚未返回结果。'}</div>
       <div className="detail-actions wrap">
         {active ? <Button variant="danger" size="sm" onClick={() => void cancel()}><Square size={12} />停止运行</Button> : <Button size="sm" onClick={() => setRerunOpen(true)}><Play size={12} />重新运行</Button>}
-        {run.session || run.link.startsWith('codex://threads/') ? <Button variant="ghost" size="sm" onClick={() => navigate(`/tasks/new?thread=${encodeURIComponent(run.session || run.link)}`)}>定时续跑此会话</Button> : null}
+        {run.link?.startsWith('codex://threads/') ? <Button variant="ghost" size="sm" onClick={() => navigate(`/tasks/new?thread=${encodeURIComponent(run.link)}`)}>定时续跑此会话</Button> : null}
         <Button variant="ghost" size="sm" onClick={() => navigate(`/tasks?selected=${encodeURIComponent(run.rule)}`)}><ArrowUpRight size={12} />相关任务</Button>
       </div>
       <dl className="detail-facts">

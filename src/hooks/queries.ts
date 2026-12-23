@@ -16,6 +16,7 @@ export function useHubState() {
     queryKey: queryKeys.state,
     queryFn: ({ signal }) => endpoints.state(undefined, signal),
     refetchOnWindowFocus: false,
+    refetchInterval: 15000,
     staleTime: 5000,
     retry: 0,
   });

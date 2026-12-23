@@ -22,30 +22,24 @@ export function describeCron(cron: string) {
   const parts = cron.trim().split(/\s+/);
   if (parts.length !== 5) return '需要 5 段 Cron 表达式';
   const [minute, hour, day, month, week] = parts;
-  if (minute.startsWith('*/') && hour === '*') return `每 ${minute.slice(2)} 分钟`;
-  if (/^\d+$/.test(minute) && hour === '*') return `每小时第 ${minute} 分钟`;
+  const everyDay = day === '*' && month === '*' && week === '*';
+  if (/^\*\/\d+$/.test(minute) && hour === '*' && everyDay) return `每 ${minute.slice(2)} 分钟`;
+  if (/^\d+$/.test(minute) && hour === '*' && everyDay) return `每小时第 ${minute} 分钟`;
   if (/^\d+$/.test(minute) && /^\d+$/.test(hour) && day === '*' && month === '*' && week === '*') return `每天 ${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
-  if (week === '1-5') return `工作日 ${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
+  if (/^\d+$/.test(minute) && /^\d+$/.test(hour) && day === '*' && month === '*' && week === '1-5') return `工作日 ${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
   return `Cron：${cron}`;
 }
 
-export function draftFromRule(rule: RuleConfig): TaskDraft {
+export function draftFromRule(rule: RuleConfig, duplicate = false): TaskDraft {
   const when = rule.when;
   if ('cron' in when) {
-    const parts = when.cron.split(/\s+/);
-    const trigger = when.cron === '*/5 * * * *' ? 'minutes' : parts[1] === '*' ? 'hourly' : parts[4] === '1-5' ? 'weekdays' : parts[2] !== '*' ? 'monthly' : parts[4] !== '*' ? 'weekly' : 'daily';
     return {
       name: rule.name,
       prompt: rule.prompt ?? '',
       cwd: rule.cwd,
       agent: rule.to,
-      trigger,
+      trigger: duplicate ? 'custom' : 'keep',
       cron: when.cron,
-      time: /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1]) ? `${parts[1].padStart(2, '0')}:${parts[0].padStart(2, '0')}` : '09:00',
-      weekday: /^\d+$/.test(parts[4]) ? parts[4] : '1',
-      monthday: /^\d+$/.test(parts[2]) ? parts[2] : '1',
-      interval: when.cron.startsWith('*/') ? when.cron.split(' ')[0].slice(2) : '5',
-      hourMinute: parts[1] === '*' && /^\d+$/.test(parts[0]) ? parts[0] : '0',
       model: '',
       effort: '',
       tier: '__inherit__',
@@ -64,7 +58,7 @@ export function draftFromRule(rule: RuleConfig): TaskDraft {
     prompt: rule.prompt ?? '',
     cwd: rule.cwd,
     agent: rule.to,
-    trigger: when.types.some((type) => type.startsWith('workbench.')) ? 'manual' : 'event',
+    trigger: !duplicate ? 'keep' : when.types.length === 1 && /^workbench\.[a-f0-9]{8}$/.test(when.types[0]) ? 'manual' : 'event',
     source: when.source,
     types: when.types.join(', '),
     hourMinute: '0',
@@ -85,14 +79,13 @@ export function draftFromRule(rule: RuleConfig): TaskDraft {
 export function applyDraftToRules(base: RuleDocument, original: RuleConfig | undefined, draft: TaskDraft, agentId: string, nextAgent?: AgentConfig): RuleDocument {
   const data: RuleDocument = structuredClone(base);
   let when: RuleConfig['when'];
-  if (draft.trigger === 'manual') {
-    if (original && 'source' in original.when && original.when.types.some((type) => type.startsWith('workbench.'))) {
-      when = original.when;
-    } else {
-      const source = data.sources.local ? 'local' : Object.keys(data.sources)[0];
-      if (!source) throw new Error('手动任务需要至少一个事件来源');
-      when = { source, types: [`workbench.${crypto.randomUUID().slice(0, 8)}`] };
-    }
+  if (draft.trigger === 'keep') {
+    if (!original) throw new Error('请选择触发方式');
+    when = original.when;
+  } else if (draft.trigger === 'manual') {
+    const source = data.sources.local ? 'local' : Object.keys(data.sources)[0];
+    if (!source) throw new Error('手动任务需要至少一个事件来源');
+    when = { source, types: [`workbench.${crypto.randomUUID().slice(0, 8)}`] };
   } else if (draft.trigger === 'event') {
     const types = (draft.types ?? '').split(/[,，\n]/).map((item) => item.trim()).filter(Boolean);
     if (!draft.source || !types.length) throw new Error('请选择事件来源并填写事件类型');
@@ -116,7 +109,17 @@ export function applyDraftToRules(base: RuleDocument, original: RuleConfig | und
   if (draft.tell) task.tell = draft.tell as RuleConfig['tell'];
   if (draft.resume) task.resume = true; else delete task.resume;
   if (draft.channels?.length) task.channels = draft.channels; else delete task.channels;
-  if (original) data.rules[data.rules.findIndex((rule) => rule.name === original.name)] = task;
+  const configuredAgent = data.agents[agentId];
+  if (configuredAgent?.use === 'codex-thread') {
+    task.group = `codex-thread-${configuredAgent.command?.[0]?.toLowerCase()}`;
+    delete task.parallel;
+    delete task.resume;
+  }
+  if (original) {
+    const index = data.rules.findIndex((rule) => rule.name === original.name);
+    if (index === -1) throw new Error('此任务已被删除或重命名，请返回任务列表。');
+    data.rules[index] = task;
+  }
   else data.rules.push(task);
   return data;
 }

@@ -84,6 +84,8 @@ export function AgentEditor({ open, onClose, initial, agents, capabilities }: { 
     try {
       const { data, hash } = await readRulesDocument();
       const id = initial?.id ?? value.id!;
+      if (!initial?.id && Object.hasOwn(data.agents, id)) throw new Error('此 Agent 编号已经存在');
+      if (initial?.id && !Object.hasOwn(data.agents, id)) throw new Error('此 Agent 已被移除');
       const agent: AgentConfig = { name: value.name.trim(), worker: value.worker.trim(), use: value.use, access: value.access };
       if (value.model) agent.model = value.model;
       if (value.effort) agent.effort = value.effort;
@@ -93,6 +95,7 @@ export function AgentEditor({ open, onClose, initial, agents, capabilities }: { 
       if (value.timeout) agent.timeout = Number(value.timeout);
       if (value.program) agent.program = value.program;
       if (command) agent.command = command;
+      else if (data.agents[id]?.use === value.use && data.agents[id].command) agent.command = data.agents[id].command;
       data.agents[id] = agent;
       await writeRulesDocument(data, hash);
       await client.invalidateQueries({ queryKey: ['hub'] });

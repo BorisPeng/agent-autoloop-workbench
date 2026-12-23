@@ -46,7 +46,9 @@ test('packaged desktop starts, renders V2, saves a task, sends an event, and clo
   try {
     hub.listen(0, '127.0.0.1');
     await once(hub, 'listening');
-    await writeFile(path.join(home, 'config.json'), JSON.stringify({ url: `http://127.0.0.1:${hub.address().port}`, owner: 'test-owner', source: { name: 'local', key: 'test-source' } }));
+    await writeFile(path.join(home, 'config.json'), JSON.stringify({ url: `http://127.0.0.1:${hub.address().port}`, owner: 'test-owner', source: { name: 'local', key: 'test-source' }, channels: {
+      hook: { use: 'webhook', url: 'https://example.invalid/secret-webhook', key: 'test-hook' },
+    } }));
     await writeFile(path.join(home, 'rules.json'), await readFile(path.join(engine, 'tests', 'rules.fixture.json')));
     const env = { ...process.env, AGENT_AUTOLOOP_HOME: home, AGENT_AUTOLOOP_APP: engine, WORKBENCH_USER_DATA: path.join(temp, 'profile') };
     if (process.env.WORKBENCH_TEST_NO_SYSTEM_NODE === '1') { env.PATH = path.join(process.env.SystemRoot, 'System32'); delete env.AGENT_AUTOLOOP_NODE; }
@@ -96,9 +98,11 @@ test('packaged desktop starts, renders V2, saves a task, sends an event, and clo
     assert.equal(task.prompt, '完成测试');
     assert.equal(task.cwd, home);
 
+    await waitFor(() => evaluate("location.hash.startsWith('#/tasks?selected=')"), 'first task editor did not finish saving');
     await writeFile(path.join(home, 'rules.json'), JSON.stringify({ sources: {}, agents: rules.agents, channels: {}, rules: [], elsewhere: [] }));
     await evaluate("localStorage.removeItem('workbench.task-draft:new')");
-    await evaluate("window.location.hash='#/tasks/new'");
+    // Reopen the app after the test edits the file externally, so this scenario starts with a fresh config snapshot.
+    await evaluate("window.location.replace('/?fixture=no-sources#/tasks/new');true");
     await waitFor(() => evaluate("!!document.querySelector('[name=name]')"), 'scheduled task form did not open');
     await evaluate(`for(const [name,value] of Object.entries({name:'无来源定时任务',prompt:'完成测试',cwd:${JSON.stringify(home)}})){const input=document.querySelector('[name='+name+']');const proto=input instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));}const trigger=document.querySelector('[name=trigger]');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(trigger,'daily');trigger.dispatchEvent(new Event('change',{bubbles:true}));true`);
     await delay(150);
@@ -107,11 +111,12 @@ test('packaged desktop starts, renders V2, saves a task, sends an event, and clo
     assert.equal(scheduled.rules[0].when.cron, '0 9 * * *');
 
     await evaluate("window.location.hash='#/settings/connection'");
-    await waitFor(() => evaluate("!!document.querySelector('.code-editor') && document.querySelector('.code-editor').value.includes('已隐藏')"), 'connection editor did not open');
-    assert.equal(await evaluate("document.querySelector('.code-editor').readOnly"), true);
-    assert.equal(await evaluate("document.querySelector('.code-editor').value.includes('已隐藏')"), true);
+    await waitFor(() => evaluate("[...document.querySelectorAll('button')].some(button=>button.textContent.trim()==='编辑本机连接')"), 'connection settings did not open');
+    await evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='编辑本机连接').click();true");
+    await waitFor(() => evaluate("!!document.querySelector('#tree-editor input[value=\"https://example.invalid/secret-webhook\"]')"), 'connection form did not open');
+    assert.equal(await evaluate("document.querySelector('#tree-editor input[value=\"https://example.invalid/secret-webhook\"]').type"), 'password');
 
-    await evaluate("window.location.hash='#/settings/environment'");
+    await evaluate("window.location.replace('/#/settings/environment');true");
     await waitFor(() => evaluate("!!document.querySelector('.secret-list') || document.body.textContent.includes('还没有环境变量')"), 'secrets page did not load');
     await evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='添加').click()");
     await waitFor(() => evaluate("!!document.querySelector('dialog[open] [name=name]')"), 'secret form did not open');

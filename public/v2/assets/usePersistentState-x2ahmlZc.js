@@ -1,0 +1,1 @@
+import{Ct as e,St as t}from"./index-Bx8tzXFO.js";var n=e(t(),1);function r(e,t){let[r,i]=n.useState(()=>{try{let n=sessionStorage.getItem(e);return n===null?t:JSON.parse(n)}catch{return t}});return n.useEffect(()=>{try{sessionStorage.setItem(e,JSON.stringify(r))}catch{}},[e,r]),[r,i]}export{r as t};

@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { Readable } from 'node:stream';
 import { parseEnv } from 'node:util';
+import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -119,7 +120,40 @@ function startRuntime() {
 }
 async function validateRules(text) {
   const { parseRules } = await import(pathToFileURL(path.join(app, 'protocol', 'rules.ts')).href);
-  parseRules(text, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return parseRules(text, Date.now(), Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
+async function waitForRules(after, expected) {
+  const c = await config();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(hubUrl(c.url, `/v1/stream?after=${after}`), {
+      headers: { authorization: `Bearer ${c.owner}` },
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body) throw new Error('无法确认中台已载入规则');
+    let buffer = '';
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      buffer += chunk;
+      let end;
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const line = buffer.slice(0, end).split('\n').find(line => line.startsWith('data: '));
+        buffer = buffer.slice(end + 2);
+        if (!line) continue;
+        const fact = JSON.parse(line.slice(6));
+        if (fact.type === 'rules' && fact.changes.some(change =>
+          change.table === 'config' && String(change.key) === 'rules' && isDeepStrictEqual(change.row?.value, expected)
+        )) return;
+      }
+    }
+    throw new Error('无法确认中台已载入规则');
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error('等待中台载入规则超时，可在任务列表手动运行');
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
 }
 async function settingsText(name) {
   try { return await readFile(settings[name], 'utf8'); }
@@ -192,7 +226,12 @@ const server = http.createServer(async (req, res) => {
       const relative = url.pathname.slice(1);
       const file = path.resolve(publicRoot, relative);
       if (!file.startsWith(publicRoot + path.sep)) return json(res, 403, { error: '路径无效' });
-      res.writeHead(200, { 'content-type': contentTypes[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); return res.end(await readFile(file));
+      const asset = await readFile(file).catch(error => {
+        if (['ENOENT','ENOTDIR','EISDIR'].includes(error.code)) return null;
+        throw error;
+      });
+      if (asset === null) return json(res, 404, { error: '没有这个资源' });
+      res.writeHead(200, { 'content-type': contentTypes[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); return res.end(asset);
     }
     if (!url.pathname.startsWith('/api/') || req.headers['x-workbench-token'] !== token || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) return json(res, 403, { error: '请求未授权' });
     if (req.method === 'GET' && url.pathname === '/api/info') {
@@ -265,12 +304,29 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/rules') { const text = await readFile(rulesFile, 'utf8'); return json(res, 200, { text, hash: hash(text) }); }
     if (req.method === 'POST' && url.pathname === '/api/rules') {
       const data = await body(req); if (typeof data.text !== 'string') throw new Error('规则内容无效');
-      await validateRules(data.text);
+      const expected = await validateRules(data.text);
+      const run = data.run;
+      if (run !== undefined && (!data.save || typeof run !== 'string' || !expected.rules.some(rule => rule.name === run))) {
+        throw new Error('请选择要保存并运行的任务');
+      }
+      let before, previous, runError;
+      if (run) {
+        const current = await readFile(rulesFile, 'utf8');
+        previous = await validateRules(current).catch(() => null);
+        try { before = await hub('GET', '/v1/state'); }
+        catch (error) { runError = error.message; }
+      }
       if (data.save) {
         await installThreadPlugin(JSON.parse(data.text));
         await atomicWrite(rulesFile, data.text, data.hash);
       }
-      return json(res, 200, { ok: true, hash: hash(data.text) });
+      if (run && !runError) {
+        try {
+          if (!isDeepStrictEqual(expected, previous) || !before.lines.some(line => line.id === run)) await waitForRules(before.seq, expected);
+          await hub('POST', `/v1/rules/${encodeURIComponent(run)}/run`, {});
+        } catch (error) { runError = error.message; }
+      }
+      return json(res, 200, { ok: true, hash: hash(data.text), ...(runError && {runError}) });
     }
     const settingsRoute = /^\/api\/settings\/(config|secrets)$/.exec(url.pathname);
     if (settingsRoute && req.method === 'GET') { const text = await settingsText(settingsRoute[1]); return json(res, 200, { text, hash: hash(text) }); }

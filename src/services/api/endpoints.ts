@@ -25,10 +25,10 @@ export const endpoints = {
   state: (before?: number, signal?: AbortSignal) =>
     api.get<HubState>(`/api/state${before ? `?before=${before}` : ''}`, undefined, signal).then((state) => ({
       ...state,
-      cards: state.cards ?? [],
-      recentCards: state.recentCards ?? [],
+      cards: (state.cards ?? []).map(card => ({ ...card, tags: card.tags ?? [] })),
+      recentCards: (state.recentCards ?? []).map(card => ({ ...card, tags: card.tags ?? [] })),
       runs: state.runs ?? [],
-      lines: state.lines ?? [],
+      lines: (state.lines ?? []).map(line => ({ ...line, tags: line.tags ?? [] })),
       timers: state.timers ?? [],
       agents: state.agents ?? [],
       channels: state.channels ?? [],
@@ -49,7 +49,8 @@ export const endpoints = {
   eventOutcome: (id: number, sourceKey?: string) =>
     api.post<EventOutcome>('/api/event-outcome', { id, ...(sourceKey ? { sourceKey } : {}) }),
   rules: () => api.get<FileDocument>('/api/rules'),
-  saveRules: (text: string, hash: string, save = true) => api.post<{ ok: boolean; hash: string }>('/api/rules', { text, hash, save }),
+  saveRules: (text: string, hash: string, save = true, run?: string) =>
+    api.post<{ ok: boolean; hash: string; runError?: string }>('/api/rules', { text, hash, save, run }),
   config: () => api.get<FileDocument>('/api/settings/config'),
   saveConfig: (text: string, hash: string) => api.post<{ ok: boolean; hash: string }>('/api/settings/config', { text, hash }),
   rawSecrets: () => api.get<FileDocument>('/api/settings/secrets'),
@@ -78,6 +79,6 @@ export async function readRulesDocument(): Promise<{ data: RuleDocument; hash: s
   }
 }
 
-export async function writeRulesDocument(data: RuleDocument, hash: string) {
-  return endpoints.saveRules(`${JSON.stringify(data, null, 2)}\n`, hash);
+export async function writeRulesDocument(data: RuleDocument, hash: string, run?: string) {
+  return endpoints.saveRules(`${JSON.stringify(data, null, 2)}\n`, hash, true, run);
 }

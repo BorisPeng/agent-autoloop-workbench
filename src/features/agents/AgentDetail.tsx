@@ -40,7 +40,7 @@ export function AgentDetail({ agent }: { agent: Agent }) {
     {agent.limited ? <div className="error-box">额度受限：{agent.limited.reason}<br />预计 {formatDate(agent.limited.until, true)} 恢复</div> : null}
     <section className="detail-section"><h4>相关运行</h4><RunRows runs={runs} agents={state.data?.agents} compact now={state.data?.now} /></section>
     <Button variant="ghost" size="sm" onClick={() => navigate(`/runs?agent=${encodeURIComponent(agent.id)}`)}>查看全部运行</Button>
-    {initial ? <AgentEditor open={editOpen} onClose={() => setEditOpen(false)} initial={initial} agents={rules.data?.data.agents ?? {}} capabilities={capabilities.data ?? {}} /> : null}
+    {initial && editOpen ? <AgentEditor open onClose={() => setEditOpen(false)} initial={initial} agents={rules.data?.data.agents ?? {}} capabilities={capabilities.data ?? {}} /> : null}
     <Dialog open={doctorOpen} onClose={() => setDoctorOpen(false)} title="连接诊断" size="lg"><pre className="output-block">{doctorOutput}</pre></Dialog>
   </div>;
 }

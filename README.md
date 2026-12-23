@@ -23,7 +23,7 @@
 - 可调整宽度的右侧详情面板、草稿自动保存、配置冲突差异、持久化筛选和完整离线/空/错误状态。
 - 独立 API 客户端、SSE 重连与节流刷新，实时更新不会重置表单或筛选。
 
-默认页面为 V2。旧版页面保留在 `/?legacy=1`，用于回归对照。后端 HTTP/CLI、Electron 安全隔离和上游执行机制未改写。
+默认页面为 V2。旧版页面保留在 `/?legacy=1`。V2 的「设置 → 中台连接」可直接打开连接、规则与通道的配置表单。
 
 新任务的模型列表取自本机 Codex 的模型缓存，也可以填写其他受所选 Agent 支持的模型。模型和思考强度能否生效取决于 Agent 接入方式：Codex 和 Claude Code 支持；未提供相应能力的接入方式会使用其自身设置。为单个任务修改模型、思考强度或权限时，工作台会创建独立的 Agent 配置，避免改动其他任务。
 
@@ -33,7 +33,7 @@
 
 ## 定时续跑 Codex 会话
 
-使用 Agent Autoloop v1.12.4 的本机中台和本机 Codex 接单程序。在「规则与调度 → 定时续跑会话」粘贴会话 ID 或 `codex://threads/<ID>`，填写消息，选择会话的工作目录和定时周期。也可以从已有的 Codex 运行详情带入会话 ID。首次保存会在数据目录安装 `codex-thread` 插件。
+使用 Agent Autoloop v1.12.4 或更新的本机中台和本机 Codex 接单程序。在「Codex 会话续跑 → 新建续跑」粘贴会话 ID 或 `codex://threads/<ID>`，填写消息，选择会话的工作目录和定时周期。也可以从已有的 Codex 运行详情带入会话 ID。首次保存会在数据目录安装 `codex-thread` 插件。
 
 接单程序调用 `codex exec resume`，每一轮都用同一个 ID 和已有上下文。如果该会话对本机 CLI 不可用，运行记录会显示失败。请避免在定时任务运行期间手动使用同一个会话。关闭工作台后，独立运行的中台会继续调度。
 
@@ -87,7 +87,7 @@ npm run test:e2e
 
 完整开发文档、功能对照、API 映射和三轮视觉审查记录见 [docs/frontend-v2](docs/frontend-v2/FINAL_REPORT.md)。
 
-安装包输出到 `dist/`。测试需要将 `AGENT_AUTOLOOP_APP` 指向原项目的完整源码目录；测试使用临时安装和测试 Agent，不操作现有中台。CI 覆盖 v1.12.4 和两个用于兼容性验证的旧提交。桌面包的专项测试可以在构建后执行：
+安装包输出到 `dist/`。测试需要将 `AGENT_AUTOLOOP_APP` 指向原项目的完整源码目录；测试使用临时安装和测试 Agent，不操作现有中台。CI 覆盖 v1.14.1 和两个旧版协议基线。源码和随包分发的 `public/v2/` 都跟踪在 Git 里，修改前端后使用 `npm run build` 更新产物。桌面包的专项测试可以在构建后执行：
 
 ```powershell
 $env:WORKBENCH_DESKTOP_EXE = "$PWD\dist\win-unpacked\Agent Autoloop Workbench.exe"

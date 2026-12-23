@@ -20,19 +20,26 @@ describe('task form model', () => {
   });
 
   it('recognizes legacy manual rules and preserves their trigger on edit', () => {
-    const rule: RuleConfig = { name: '手动任务', when: { source: 'local', types: ['workbench.abc123'] }, to: 'codex', cwd: 'C:\\work', prompt: '执行' };
+    const rule: RuleConfig = { name: '手动任务', when: { source: 'local', types: ['workbench.abcdef12'] }, to: 'codex', cwd: 'C:\\work', prompt: '执行' };
     const draft = draftFromRule(rule);
-    expect(draft.trigger).toBe('manual');
+    expect(draft.trigger).toBe('keep');
     const next = applyDraftToRules({ ...base, rules: [rule] }, rule, draft, 'codex');
     expect(next.rules[0].when).toEqual(rule.when);
   });
 
   it('creates a fresh manual trigger for a duplicated task', () => {
-    const rule: RuleConfig = { name: '手动任务', when: { source: 'local', types: ['workbench.abc123'] }, to: 'codex', cwd: 'C:\\work', prompt: '执行' };
-    const draft = { ...draftFromRule(rule), name: '手动任务 副本' };
+    const rule: RuleConfig = { name: '手动任务', when: { source: 'local', types: ['workbench.abcdef12'] }, to: 'codex', cwd: 'C:\\work', prompt: '执行' };
+    const draft = { ...draftFromRule(rule, true), name: '手动任务 副本' };
     const next = applyDraftToRules(base, undefined, draft, 'codex');
     expect(next.rules[0].when).not.toEqual(rule.when);
     expect(next.rules[0].name).toBe('手动任务 副本');
+  });
+
+  it.each(['*/15 * * * *', '15 9 */999 1 1,3,5', '0 9 * 7 1'])('preserves %s when changing only the instructions', (cron) => {
+    const rule: RuleConfig = { name: '定时任务', when: { cron }, to: 'codex', cwd: 'C:\\work', prompt: '旧指令' };
+    const next = applyDraftToRules({ ...base, rules: [rule] }, rule, { ...draftFromRule(rule), prompt: '新指令' }, 'codex');
+    expect(next.rules[0].when).toEqual(rule.when);
+    expect(next.rules[0].prompt).toBe('新指令');
   });
 
   it('keeps task and Agent limits as separate fields', () => {
