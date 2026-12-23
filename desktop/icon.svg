@@ -1,6 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <rect x="8" y="8" width="240" height="240" rx="56" fill="#17352e"/>
-  <rect x="45" y="45" width="166" height="166" rx="42" fill="#b4edb2"/>
-  <path d="M128 70 186 128 128 186 70 128Z" fill="none" stroke="#17352e" stroke-width="13" stroke-linejoin="round"/>
-  <path d="M128 105 151 128 128 151 105 128Z" fill="#17352e"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="base" x1="0" x2="1" y1="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#302248"/>
+      <stop offset=".48" stop-color="#181425"/>
+      <stop offset="1" stop-color="#0B0B10"/>
+    </linearGradient>
+    <radialGradient id="glow" cx=".73" cy="1" r=".62">
+      <stop stop-color="#5D26B8" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#5D26B8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#B794FF" stop-opacity=".6"/>
+      <stop offset=".52" stop-color="#2B233C"/>
+      <stop offset="1" stop-color="#7546CB" stop-opacity=".6"/>
+    </linearGradient>
+    <linearGradient id="peak" x1="95" y1="60" x2="148" y2="155" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E4C5FF"/>
+      <stop offset=".54" stop-color="#A55AF1"/>
+      <stop offset="1" stop-color="#6526D9"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x1="130" y1="133" x2="130" y2="196" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#CF9CFB"/>
+      <stop offset=".52" stop-color="#9B4CEF"/>
+      <stop offset="1" stop-color="#8542EA"/>
+    </linearGradient>
+    <path id="loop" d="M128 164c-21-15-30-29-47-29a29 29 0 0 0 0 58c17 0 27-14 47-29s30-29 47-29a29 29 0 0 1 0 58c-17 0-27-14-47-29Z"/>
+    <mask id="loop-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <use href="#loop" fill="none" stroke="#fff" stroke-width="22"/>
+    </mask>
+  </defs>
+  <rect x="6" y="6" width="244" height="244" rx="68" fill="url(#base)"/>
+  <rect x="6" y="6" width="244" height="244" rx="68" fill="url(#glow)"/>
+  <rect x="8" y="8" width="240" height="240" rx="66" fill="none" stroke="url(#rim)" stroke-width="3"/>
+  <g fill="none" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M81 135 128 64 175 135" stroke="url(#peak)"/>
+    <use href="#loop" stroke="url(#ribbon)"/>
+    <path d="M109 182 148 153" stroke="#2C0879" stroke-width="29" stroke-opacity=".32" mask="url(#loop-mask)"/>
+    <path d="M88 192c13-4 24-16 40-28s27-24 41-28" stroke="url(#ribbon)"/>
+  </g>
 </svg>
