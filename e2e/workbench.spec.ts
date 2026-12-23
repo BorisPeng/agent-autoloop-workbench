@@ -84,7 +84,13 @@ test('editing keeps the original schedule and preloads the bound session ID', as
   await expect(page.getByLabel('Codex 会话 ID')).toHaveValue('f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0');
   await page.getByLabel('发给会话的消息').fill('继续编辑会话任务');
   await page.getByRole('button', { name: '保存任务', exact: true }).click();
-  await expect(page.getByText('任务已保存', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/#\/tasks\?selected=/);
+  const saved = JSON.parse(await page.evaluate(async () => {
+    const token = document.querySelector<HTMLMetaElement>('meta[name="workbench-token"]')!.content;
+    const response = await fetch('/api/rules', { headers: { 'x-workbench-token': token } });
+    return (await response.json()).text;
+  }));
+  expect(saved.rules.find((rule) => rule.name === '原会话续跑').prompt).toBe('继续编辑会话任务');
 });
 
 test('events and appearance settings are functional', async ({ page }) => {
