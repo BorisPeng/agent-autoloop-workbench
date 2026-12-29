@@ -31,6 +31,8 @@
 
 交付 Agent 的表单可选择已有的共享审查策略、审查状态和自动合并选项。工作台只保存本机接单规则；交付插件仍从项目或策略仓库的可信 `main` 读取设置，工作台不会替用户修改 GitHub 项目。
 
+使用 v1.14.7 时，可在任务高级设置中开启「完成回执」。缺少有效回执可能触发重试，适合可以安全重复执行或先核对上次结果的任务。交付 Agent 支持按可信开发来源分配审查，开启后使用共享策略，忽略本地风险判断程序。
+
 ## 定时续跑 Codex 会话
 
 使用 Agent Autoloop v1.12.4 或更新的本机中台和本机 Codex 接单程序。在「Codex 会话续跑 → 新建续跑」粘贴会话 ID 或 `codex://threads/<ID>`，填写消息，选择会话的工作目录和定时周期。也可以从已有的 Codex 运行详情带入会话 ID。首次保存会在数据目录安装 `codex-thread` 插件。
@@ -87,7 +89,7 @@ npm run test:e2e
 
 完整开发文档、功能对照、API 映射和三轮视觉审查记录见 [docs/frontend-v2](docs/frontend-v2/FINAL_REPORT.md)。
 
-安装包输出到 `dist/`。测试需要将 `AGENT_AUTOLOOP_APP` 指向原项目的完整源码目录；测试使用临时安装和测试 Agent，不操作现有中台。CI 覆盖 v1.14.1 和两个旧版协议基线。源码和随包分发的 `public/v2/` 都跟踪在 Git 里，修改前端后使用 `npm run build` 更新产物。桌面包的专项测试可以在构建后执行：
+安装包输出到 `dist/`。测试需要将 `AGENT_AUTOLOOP_APP` 指向原项目的完整源码目录；测试使用临时安装和测试 Agent，不操作现有中台。CI 覆盖 v1.14.7 和两个旧版协议基线。源码和随包分发的 `public/v2/` 都跟踪在 Git 里，修改前端后使用 `npm run build` 更新产物。桌面包的专项测试可以在构建后执行：
 
 ```powershell
 $env:WORKBENCH_DESKTOP_EXE = "$PWD\dist\win-unpacked\Agent Autoloop Workbench.exe"

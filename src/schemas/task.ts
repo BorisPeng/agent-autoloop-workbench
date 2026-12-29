@@ -24,6 +24,7 @@ export const taskDraftSchema = z.object({
   parallel: z.string().optional(),
   group: z.string().optional(),
   tell: z.string().optional(),
+  doneRequiresReceipt: z.boolean().optional(),
   resume: z.boolean().optional(),
   channels: z.array(z.string()).optional(),
   threadId: z.string().optional(),

@@ -227,6 +227,14 @@ function TaskEditorForm({ data: initialData, hash: initialHash, original: source
                   {capabilities.ruleTitle ? <Field label="会话标题" hint="可使用 {id} 或 {subject}"><Input name="session_title" value={draft.sessionTitle} onChange={(event) => update('sessionTitle', event.target.value)} placeholder="task-{id}" /></Field> : null}
                   {!pinned ? <><Field label="并发组"><Input name="group" value={draft.group} onChange={(event) => update('group', event.target.value)} placeholder="默认使用任务名" /></Field>
                   <Field label="并发数量" hint="不同事项可并行执行的数量"><Input name="parallel" type="number" min={1} value={draft.parallel} onChange={(event) => update('parallel', event.target.value)} placeholder="默认 1" /></Field></> : null}
+                  {capabilities.doneRequiresReceipt && (
+                    <Field label="完成回执" className="span-2" hint="回执缺失会尝试补写，仍失败时可能重新执行任务。仅为可安全重试的任务开启。">
+                      <div className="switch-row">
+                        <Switch checked={Boolean(draft.doneRequiresReceipt)} onChange={(checked) => update('doneRequiresReceipt', checked)} label="要求完成回执" />
+                        <span>要求 Agent 提交有效回执</span>
+                      </div>
+                    </Field>
+                  )}
                   <Field label="普通通知"><Select name="tell" value={draft.tell} onChange={(event) => update('tell', event.target.value)}><option value="needed">仅需要时</option><option value="always">每轮通知</option><option value="never">不发送普通通知</option></Select></Field>
                   {!pinned ? <Field label="接续上一轮会话"><div className="switch-row"><Switch checked={Boolean(draft.resume)} onChange={(value) => update('resume', value)} label="接续上一轮会话" /><span>适用于同一事项的后续轮次</span></div></Field> : null}
                 {channels.length ? <Field label="通知通道" hint="不选择时使用默认通道" className="span-2"><div className="checkbox-grid">{channels.map(([id, channel]) => <label key={id}><input name="channels" type="checkbox" value={id} checked={draft.channels?.includes(id) ?? false} onChange={(event) => update('channels', event.target.checked ? [...(draft.channels ?? []), id] : (draft.channels ?? []).filter((item) => item !== id))} />{channel.name || id}</label>)}</div></Field> : null}

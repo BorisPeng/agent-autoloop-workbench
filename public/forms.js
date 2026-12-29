@@ -129,7 +129,7 @@ async function showTaskForm(name='', thread='') {
   });
 }
 
-const formLabels={timezone:'时区',askFirst:'需要先征求意见的事项',sources:'事件来源',agents:'Agent',channels:'通知通道',defaultChannels:'默认通知通道',rules:'任务规则',elsewhere:'外部定时任务',name:'名称',adapter:'来源插件',worker:'接单程序',use:'接入方式',model:'模型',effort:'思考强度',tier:'服务档位',fallback:'额度耗尽时的替补 Agent',tags:'任务标签',title:'会话标题',maxActive:'同时执行上限',access:'操作权限',command:'命令参数',program:'程序路径',timeout:'超时分钟数',answerers:'允许回答的人',links:'使用回答链接',when:'触发条件',source:'事件来源',types:'事件类型',cron:'定时表达式',to:'执行的 Agent',cwd:'工作目录',skill:'任务手册',prompt:'任务描述',group:'并发组',parallel:'并发数量',resume:'接续会话',tell:'通知方式',emits:'允许发出的事件',where:'运行位置',url:'中台地址',hub:'中台',listen:'监听地址',publicUrl:'对外地址',capacity:'接单容量',unreachable:'不可连接的通道',owner:'本人密钥',key:'密钥',user:'接收用户',lark:'飞书程序',platform:'平台',body:'消息内容',text:'文本',headers:'请求头'};
+const formLabels={timezone:'时区',askFirst:'需要先征求意见的事项',sources:'事件来源',agents:'Agent',channels:'通知通道',defaultChannels:'默认通知通道',rules:'任务规则',elsewhere:'外部定时任务',name:'名称',adapter:'来源插件',worker:'接单程序',use:'接入方式',model:'模型',effort:'思考强度',tier:'服务档位',fallback:'额度耗尽时的替补 Agent',tags:'任务标签',title:'会话标题',maxActive:'同时执行上限',access:'操作权限',command:'命令参数',program:'程序路径',timeout:'超时分钟数',answerers:'允许回答的人',links:'使用回答链接',when:'触发条件',source:'事件来源',types:'事件类型',cron:'定时表达式',to:'执行的 Agent',cwd:'工作目录',skill:'任务手册',prompt:'任务描述',group:'并发组',parallel:'并发数量',doneRequiresReceipt:'要求完成回执（失败可能重试）',resume:'接续会话',tell:'通知方式',emits:'允许发出的事件',where:'运行位置',url:'中台地址',hub:'中台',listen:'监听地址',publicUrl:'对外地址',capacity:'接单容量',unreachable:'不可连接的通道',owner:'本人密钥',key:'密钥',user:'接收用户',lark:'飞书程序',platform:'平台',body:'消息内容',text:'文本',headers:'请求头'};
 const enums={access:[['read','只读'],['edit','可编辑工作目录'],['full','完全访问']],tell:[['needed','仅需要时通知'],['always','每轮通知'],['never','不发送普通通知']],effort:[['low','低'],['medium','中'],['high','高'],['xhigh','很高'],['max','最大'],['ultra','极高']]};
 const typeLabels={string:'文字',number:'数字',boolean:'是或否',object:'一组设置',array:'列表',null:'空值'};
 const shape=(value)=>value===null?'null':Array.isArray(value)?'array':typeof value;
@@ -140,7 +140,7 @@ function knownFields(kind,path,value) {
   if(kind==='rules'&&root==='agents'&&inRecord)return {name:'string',worker:'string',use:'string',model:'string',effort:'string',...(features.agentTier?{tier:'string'}:{}),...(features.agentMaxActive?{maxActive:'number'}:{}),...(features.agentFallback&&value?.use!=='codex-thread'?{fallback:'string'}:{}),access:'string',command:'array',program:'string',timeout:'number'};
   if(kind==='rules'&&root==='sources'&&inRecord)return {name:'string',adapter:'string'};
   if(kind==='rules'&&root==='channels'&&inRecord)return {name:'string',answerers:'array',links:'boolean'};
-  if(kind==='rules'&&root==='rules'&&inRecord)return {name:'string',when:'object',to:'string',cwd:'string',skill:'string',prompt:'string',...(features.ruleTitle?{title:'string'}:{}),...(features.ruleTags?{tags:'array'}:{}),group:'string',parallel:'number',...(features.ruleMaxActive?{maxActive:'number'}:{}),resume:'boolean',tell:'string',emits:'object',channels:'array'};
+  if(kind==='rules'&&root==='rules'&&inRecord)return {name:'string',when:'object',to:'string',cwd:'string',skill:'string',prompt:'string',...(features.ruleTitle?{title:'string'}:{}),...(features.doneRequiresReceipt?{doneRequiresReceipt:'boolean'}:{}),...(features.ruleTags?{tags:'array'}:{}),group:'string',parallel:'number',...(features.ruleMaxActive?{maxActive:'number'}:{}),resume:'boolean',tell:'string',emits:'object',channels:'array'};
   if(kind==='rules'&&root==='elsewhere'&&inRecord)return {name:'string',source:'string',to:'string',cron:'string',where:'string',...(features.elsewhereModel?{model:'string',effort:'string'}:{}),cwd:'string',skill:'string',prompt:'string'};
   if(kind==='rules'&&['when','emits'].includes(last))return {source:'string',types:'array',cron:'string'};
   if(kind==='config'&&path.length===0)return {url:'string',hub:'object',worker:'object',channels:'object',source:'object',owner:'string'};
@@ -242,7 +242,7 @@ function parseDeliveryArgs(command,supported) {
   for(let i=1;i<args.length;i++) {
     const item=args[i],match=/^--([^=]+)(?:=(.*))?$/.exec(item);
     if(!match||!supported[match[1]]){extras.push(item);continue;}
-    if(match[1]==='auto-merge'){if(match[2]!==undefined)throw new Error('已有交付选项无法安全编辑，请使用 Agent 设置逐项调整');values[match[1]]=true;continue;}
+    if(['auto-merge','review-by-agent'].includes(match[1])){if(match[2]!==undefined)throw new Error('已有交付选项无法安全编辑，请使用 Agent 设置逐项调整');values[match[1]]=true;continue;}
     const value=match[2]!==undefined?match[2]:args[++i];if(!value||value.startsWith('--'))throw new Error('已有交付选项缺少参数，请使用 Agent 设置逐项调整');values[match[1]]=value;
   }
   return {repo:args[0]||'',values,extras};
@@ -257,7 +257,9 @@ async function showDeliveryAgent() {
   const formEl=$('#action-form'),supported=caps.deliveryOptions||{};
   function redraw() {
     const id=formEl.elements.delivery_existing.value,agent=id?data.agents[id]:null,parsed=parseDeliveryArgs(agent?.command,supported),v=parsed.values;
-    const more=(supported['review-policy']?field('共享审查策略（可选）','policy','例如 owner/策略仓库:ops/review-policy.json',v['review-policy']||''):'')+(supported['review-status']?field('审查状态名称（可选）','review_status','留空使用项目设置',v['review-status']||''):'')+(supported.toolkit?field('工具仓库（可选）','toolkit','例如 owner/repository',v.toolkit||''):'')+(supported['progress-command']?fileField('进度程序（可选）','progress','选择可执行程序',v['progress-command']||''):'')+(supported['notify-command']?fileField('通知程序（可选）','notify','选择可执行程序',v['notify-command']||''):'')+(supported['auto-merge']?`<label class="form-field"><span><input type="checkbox" name="auto_merge" value="yes" ${v['auto-merge']?'checked':''}> 检查和审查通过后开启自动合并</span></label>`:'');
+    const sourceReview=supported['review-by-agent']?'<label class="form-field"><span><input type="checkbox" name="review_by_agent" '+(v['review-by-agent']?'checked':'')+'> 按可信开发来源审查（需要共享策略，开启后忽略风险判断程序）</span></label>':'';
+    const risk=supported['risk-command']?fileField('本地风险判断程序（可选）','risk_command','绝对路径或 ~/',v['risk-command']||''):'';
+    const more=sourceReview+risk+(supported['review-policy']?field('共享审查策略（可选）','policy','例如 owner/策略仓库:ops/review-policy.json',v['review-policy']||''):'')+(supported['review-status']?field('审查状态名称（可选）','review_status','留空使用项目设置',v['review-status']||''):'')+(supported.toolkit?field('工具仓库（可选）','toolkit','例如 owner/repository',v.toolkit||''):'')+(supported['progress-command']?fileField('进度程序（可选）','progress','选择可执行程序',v['progress-command']||''):'')+(supported['notify-command']?fileField('通知程序（可选）','notify','选择可执行程序',v['notify-command']||''):'')+(supported['auto-merge']?`<label class="form-field"><span><input type="checkbox" name="auto_merge" value="yes" ${v['auto-merge']?'checked':''}> 检查和审查通过后开启自动合并</span></label>`:'');
     $('#delivery-fields').innerHTML=`${field('名称','name','例如：项目交付',agent?.name||'')}${field('GitHub 仓库','repo','例如 owner/repository',parsed.repo)}<label class="form-field">接单程序<input name="worker" list="delivery-workers" placeholder="选择或填写接单程序" value="${esc(agent?.worker||workers[0]||'')}"><datalist id="delivery-workers">${workers.map(w=>option(w,w)).join('')}</datalist></label>${field('超时分钟数（可选）','timeout','留空使用默认',agent?.timeout??'','number')}${caps.agentMaxActive?field('此 Agent 同时执行上限（可选）','max_active','留空不单独限制',agent?.maxActive??'','number'):''}${more}${parsed.extras.length?'<p class="footnote">其他已有交付选项将保留。</p>':''}`;
   }
   formEl.elements.delivery_existing.addEventListener('change',()=>{try{redraw();}catch(error){toast(error.message);}});redraw();formEl.addEventListener('input',()=>rulesDirty=true);
@@ -266,10 +268,14 @@ async function showDeliveryAgent() {
     if(!nonempty(v.name)||!nonempty(v.worker)||!/^[\w.-]+\/[\w.-]+$/.test(v.repo||''))throw new Error('请填写名称、接单程序和有效的 GitHub 仓库');
     if(v.timeout&&!/^[1-9]\d*$/.test(v.timeout))throw new Error('超时分钟数需要是正整数');
     if(v.max_active&&!/^[1-9]\d*$/.test(v.max_active))throw new Error('同时执行上限需要是正整数');
+    if(v.review_by_agent&&!nonempty(v.policy))throw new Error('按开发来源审查需要共享审查策略');
+    if(v.risk_command&&!/^(?:[a-z]:[\\/]|\\\\|\/|~\/)/i.test(v.risk_command))throw new Error('风险判断程序请使用绝对路径或 ~/');
     if(v.policy){const [repo,policyPath,...rest]=v.policy.split(':');if(rest.length||!/^[\w.-]+\/[\w.-]+$/.test(repo)||!policyPath||policyPath.split('/').some(p=>!p||p==='.'||p==='..'))throw new Error('共享策略请填写仓库和路径，例如 owner/repository:ops/review-policy.json');}
     if(v.toolkit&&!/^[\w.-]+\/[\w.-]+$/.test(v.toolkit))throw new Error('工具仓库请填写 owner/repository');
     const command=[v.repo,...parsed.extras];
     for(const [name,value] of [['review-policy',v.policy],['review-status',v.review_status],['toolkit',v.toolkit],['progress-command',v.progress],['notify-command',v.notify]])if(supported[name]&&nonempty(value))command.push(`--${name}`,value.trim());
+    if(supported['review-by-agent']&&v.review_by_agent)command.push('--review-by-agent');
+    if(supported['risk-command']&&nonempty(v.risk_command))command.push('--risk-command',v.risk_command.trim());
     if(supported['auto-merge']&&v.auto_merge)command.push('--auto-merge');
     const id=existingId||`delivery-${crypto.randomUUID().slice(0,8)}`,agent={...(original||{}),name:v.name.trim(),worker:v.worker.trim(),use:'delivery',command};
     if(v.timeout)agent.timeout=Number(v.timeout);else delete agent.timeout;

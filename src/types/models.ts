@@ -210,6 +210,7 @@ export interface Capabilities {
   ruleTags: boolean;
   codexThread: boolean;
   wakeups: boolean;
+  doneRequiresReceipt: boolean;
   ruleTitle: boolean;
   ruleMaxActive: boolean;
   agentMaxActive: boolean;
@@ -302,6 +303,7 @@ export interface RuleConfig {
   group?: string;
   parallel?: number;
   maxActive?: number;
+  doneRequiresReceipt?: boolean;
   resume?: boolean;
   tell?: 'always' | 'needed' | 'never';
   emits?: { source: string; types: string[] };

@@ -87,6 +87,7 @@ export function TaskDetail({ line }: { line: RuleLine }) {
         <div><dt>模型 / 强度</dt><dd>{agent?.model || '程序默认'}{agent?.effort ? ` · ${agent.effort}` : ''}</dd></div>
         <div><dt>触发方式</dt><dd>{line.source === 'schedule' ? <><CalendarClock size={12} />{line.every || line.next || '定时'}</> : `${line.source} · ${line.types.join(', ')}`}</dd></div>
         <div><dt>下次执行</dt><dd>{line.next ? formatDate(line.next, true) : '事件触发'}</dd></div>
+        {config?.doneRequiresReceipt && <div><dt>完成回执</dt><dd>必须提交</dd></div>}
         <div><dt>并发组</dt><dd>{line.group || line.name}{config?.parallel ? ` · ${config.parallel} 个事项` : ''}</dd></div>
         <div><dt>快照内轮次</dt><dd>{formatNumber(line.totals.running + line.totals.queued + line.totals.done + line.totals.nothing + line.totals.unknown)} 轮</dd></div>
       </dl>

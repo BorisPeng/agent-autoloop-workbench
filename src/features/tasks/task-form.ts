@@ -49,6 +49,7 @@ export function draftFromRule(rule: RuleConfig, duplicate = false): TaskDraft {
       parallel: rule.parallel?.toString() ?? '',
       group: rule.group ?? '',
       tell: rule.tell ?? 'needed',
+      doneRequiresReceipt: rule.doneRequiresReceipt,
       resume: rule.resume ?? false,
       channels: rule.channels ?? [],
     };
@@ -71,6 +72,7 @@ export function draftFromRule(rule: RuleConfig, duplicate = false): TaskDraft {
     parallel: rule.parallel?.toString() ?? '',
     group: rule.group ?? '',
     tell: rule.tell ?? 'needed',
+    doneRequiresReceipt: rule.doneRequiresReceipt,
     resume: rule.resume ?? false,
     channels: rule.channels ?? [],
   };
@@ -107,6 +109,8 @@ export function applyDraftToRules(base: RuleDocument, original: RuleConfig | und
   if (draft.parallel) task.parallel = Number(draft.parallel); else delete task.parallel;
   if ((draft.group ?? '').trim()) task.group = draft.group!.trim(); else delete task.group;
   if (draft.tell) task.tell = draft.tell as RuleConfig['tell'];
+  if (draft.doneRequiresReceipt) task.doneRequiresReceipt = true;
+  else delete task.doneRequiresReceipt;
   if (draft.resume) task.resume = true; else delete task.resume;
   if (draft.channels?.length) task.channels = draft.channels; else delete task.channels;
   const configuredAgent = data.agents[agentId];

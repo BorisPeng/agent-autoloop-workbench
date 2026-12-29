@@ -74,10 +74,14 @@ test('editing keeps the original schedule and preloads the bound session ID', as
   await page.goto('/#/tasks/' + encodeURIComponent('每日检查') + '/edit');
   await expect(page.getByLabel('触发方式')).toHaveValue('keep');
   await page.getByLabel('任务目标').fill('只修改描述');
+  const receipt = page.getByRole('switch', { name: '要求完成回执' });
+  await expect(receipt).not.toBeChecked();
+  await receipt.click();
   const request = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/rules'));
   await page.getByRole('button', { name: '保存任务', exact: true }).click();
   const body = (await request).postDataJSON();
   expect(JSON.parse(body.text).rules.find((rule) => rule.name === '每日检查').when).toEqual({ cron: '*/15 * * * *' });
+  expect(JSON.parse(body.text).rules.find((rule) => rule.name === '每日检查').doneRequiresReceipt).toBe(true);
   await expect(page.getByText('任务已保存', { exact: true })).toBeVisible();
 
   await page.goto('/#/tasks/' + encodeURIComponent('原会话续跑') + '/edit');
@@ -91,6 +95,28 @@ test('editing keeps the original schedule and preloads the bound session ID', as
     return (await response.json()).text;
   }));
   expect(saved.rules.find((rule) => rule.name === '原会话续跑').prompt).toBe('继续编辑会话任务');
+});
+
+test('delivery review routing requires a policy and disables the local classifier', async ({ page }) => {
+  await page.goto('/#/agents');
+  await page.getByRole('button', {name:'添加 Agent'}).first().click();
+  const form = page.getByRole('dialog');
+  await form.getByLabel('Agent 编号').fill('delivery-test');
+  await form.getByLabel('显示名称').fill('交付测试');
+  await form.getByLabel('接单程序').fill('worker-1');
+  await form.getByLabel('接入方式').selectOption('delivery');
+  await form.getByLabel('GitHub 仓库').fill('owner/repo');
+  await form.getByLabel('本地风险判断程序').fill('C:/tools/risk.exe');
+  await form.getByRole('checkbox', {name:'按开发来源审查'}).check();
+  await expect(form.getByLabel('本地风险判断程序')).toBeDisabled();
+  await form.getByRole('button', {name:'保存 Agent'}).click();
+  await expect(form.getByText('按开发来源审查需要共享审查策略')).toBeVisible();
+  await form.getByLabel('共享审查策略').fill('owner/policy:ops/review.json');
+  const request = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/rules'));
+  await form.getByRole('button', {name:'保存 Agent'}).click();
+  const ruleFile = JSON.parse((await request).postDataJSON().text);
+  expect(ruleFile.agents['delivery-test'].command).toEqual(['owner/repo', '--review-by-agent', '--risk-command', 'C:/tools/risk.exe', '--review-policy', 'owner/policy:ops/review.json']);
+  await expect(form).not.toBeVisible();
 });
 
 test('events and appearance settings are functional', async ({ page }) => {
